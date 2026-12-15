@@ -1,21 +1,12 @@
 // This file ports FrameDecorator/Table.php's reflow-time table fix-up
 // (normalize, normalizeRowGroup and normalizeRow: the anonymous tbody/tr/td
-// boxes) and stubs the table reflowers, whose cellmap layout is M11.
+// boxes). The table layout itself is in tablereflow.go.
 
 package layout
 
 import (
 	"github.com/onpaysb/dompdf-go/frame"
 )
-
-// tableReflow is FrameReflower\Table::reflow up to the cellmap work (M11):
-// the structural fix-up runs, table layout itself does not yet.
-func (c *Context) tableReflow(f int32, _ BlockFrame) {
-	if c.frame(f).Decorator == frameDecTable {
-		c.tableNormalize(f)
-	}
-	// Cellmap column widths, row heights and cell positions are M11.
-}
 
 // tableNormalize is FrameDecorator\Table::normalize.
 func (c *Context) tableNormalize(f int32) {
@@ -31,7 +22,12 @@ func (c *Context) tableNormalize(f int32) {
 			tbody = -1
 
 			// Add headers and footers
-			// (kept on the decorator for the repeated headers of M11)
+			td := c.tableData(f)
+			if display == "table-header-group" {
+				td.headers = append(td.headers, child)
+			} else if display == "table-footer-group" {
+				td.footers = append(td.footers, child)
+			}
 			continue
 		}
 
@@ -174,12 +170,6 @@ func isCollapsibleWhitespaceOnly(s string) bool {
 		}
 	}
 	return true
-}
-
-// tableMinMaxContentWidth is FrameReflower\Table::get_min_max_content_width
-// (the cellmap is M11; a placeholder keeps the min/max machinery running).
-func (c *Context) tableMinMaxContentWidth(f int32) (float64, float64) {
-	return c.minMaxChildWidth(f)
 }
 
 // tableInternalTypes is Style::TABLE_INTERNAL_TYPES.

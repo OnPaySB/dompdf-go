@@ -120,3 +120,6 @@ func phpIntval(s string) int {
 	}
 	return -int(-val)
 }
+
+// PHPIntval is PHP's (int) cast of a string, for the layout package.
+func PHPIntval(s string) int { return phpIntval(s) }

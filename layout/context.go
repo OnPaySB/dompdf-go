@@ -85,6 +85,10 @@ type Context struct {
 
 	// LineBox::$float_offset_anti_infinite_loop.
 	floatOffsetBudget int
+
+	// Table decorator and reflower state, and TableCell::$content_height
+	tables            map[int32]*tableData
+	cellContentHeight map[int32]float64
 }
 
 // New creates a reflow context for a decorated tree (LineBox's statics reset
@@ -95,9 +99,11 @@ func New(t *frame.Tree, m Metrics) *Context {
 		Tree:              t,
 		Metrics:           m,
 		floatOffsetBudget: maxFloatReflows,
+		tables:            map[int32]*tableData{},
+		cellContentHeight: map[int32]float64{},
 	}
 	for i := range t.Frames {
-		if t.Frames[i].Decorator == frame.DecoratorBlock {
+		if isBlockDecorator(t.Frames[i].Decorator) {
 			c.blockState(int32(i))
 		}
 	}
@@ -313,8 +319,14 @@ func (c *Context) reflow(f int32, block BlockFrame) {
 		c.listBulletReflow(f, block)
 	case frame.ReflowerPage:
 		c.pageReflow(f, block)
-	case frame.ReflowerTable, frame.ReflowerTableRowGroup, frame.ReflowerTableRow, frame.ReflowerTableCell:
+	case frame.ReflowerTable:
 		c.tableReflow(f, block)
+	case frame.ReflowerTableRowGroup:
+		c.rowGroupReflow(f)
+	case frame.ReflowerTableRow:
+		c.rowReflow(f)
+	case frame.ReflowerTableCell:
+		c.cellReflow(f, block)
 	case frame.ReflowerNullFrameReflower, frame.ReflowerNone:
 		// NullFrameReflower::reflow does nothing
 	}
@@ -330,7 +342,9 @@ func (c *Context) getMinMaxWidth(f int32) (min, max float64) {
 	case frame.ReflowerBlock:
 		return c.minMaxWidth(f, c.blockMinMaxContentWidth)
 	case frame.ReflowerTable:
-		return c.minMaxWidth(f, c.tableMinMaxContentWidth)
+		return c.tableMinMax(f)
+	case frame.ReflowerTableCell:
+		return c.minMaxWidth(f, c.cellMinMaxContentWidth)
 	default:
 		return c.minMaxWidth(f, c.minMaxChildWidth)
 	}
@@ -548,6 +562,15 @@ func (c *Context) reset(f int32) {
 		c.textReset(f)
 	}
 
+	// Table::reset (the cellmap, headers, footers and reflower state) and
+	// TableCell::reset (the content height)
+	switch fr.Decorator {
+	case frame.DecoratorTable:
+		c.tableReset(f)
+	case frame.DecoratorTableCell:
+		c.cellContentHeight[f] = 0
+	}
+
 	// Reset all children
 	for _, ch := range c.childrenOf(f) {
 		c.reset(ch)
@@ -601,9 +624,12 @@ func (c *Context) copy(f, node int32) int32 {
 	if c.frame(f).Decorator == frame.DecoratorText {
 		c.frame(deco).TrailingWs = c.frame(f).TrailingWs
 	}
-	if c.frame(deco).Decorator == frame.DecoratorBlock {
+	if isBlockDecorator(c.frame(deco).Decorator) {
 		// FrameDecorator\Block::__construct: the first line box
 		c.blockState(deco)
+	}
+	if c.frame(f).Decorator == frame.DecoratorTable {
+		c.tableCopy(f, deco)
 	}
 	return deco
 }
@@ -626,6 +652,22 @@ func (c *Context) deepCopy(f int32) int32 {
 // Text have their own variants). Page frames do not split (Page::split is a
 // no-op), which ends the recursion at the root.
 func (c *Context) split(f int32, child int32, pageBreak, forced bool) {
+	if f < 0 || f == c.Tree.Root {
+		return
+	}
+	switch c.frame(f).Decorator {
+	case frame.DecoratorTable:
+		c.tableSplit(f, child, pageBreak, forced)
+	case frame.DecoratorTableRowGroup:
+		c.rowGroupSplit(f, child, pageBreak, forced)
+	default:
+		c.splitAbstract(f, child, pageBreak, forced)
+	}
+}
+
+// splitAbstract is AbstractFrameDecorator::split, with Block::split's line
+// box clean-up for block decorators.
+func (c *Context) splitAbstract(f int32, child int32, pageBreak, forced bool) {
 	if f < 0 || f == c.Tree.Root {
 		return
 	}
@@ -671,7 +713,7 @@ func (c *Context) split(f int32, child int32, pageBreak, forced bool) {
 
 	c.Tree.InsertChildAfter(c.parentOf(f), split, f, true)
 
-	if c.frame(f).Decorator == frame.DecoratorBlock {
+	if isBlockDecorator(c.frame(f).Decorator) {
 		// Remove the frames that will be moved to the new split node from
 		// the line boxes
 		c.removeFramesFromLine(f, child)
@@ -1115,4 +1157,9 @@ func isPercent(v any) bool {
 		return false
 	}
 	return containsRune(s, '%')
+}
+
+// isBlockDecorator is `instanceof FrameDecorator\Block`: Block and TableCell.
+func isBlockDecorator(d frame.Decorator) bool {
+	return d == frame.DecoratorBlock || d == frame.DecoratorTableCell
 }

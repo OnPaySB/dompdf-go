@@ -23,7 +23,7 @@ import (
 // fixtureOptions is the <fixture>.json file render.php reads (dompdf option
 // names, plus "paper" and "canvas").
 type fixtureOptions struct {
-	Paper            []string `json:"paper"`
+	Paper            []any    `json:"paper"`
 	FontHeightRatio  *float64 `json:"fontHeightRatio"`
 	DPI              *float64 `json:"dpi"`
 	DefaultFont      *string  `json:"defaultFont"`
@@ -250,13 +250,25 @@ func goDump(fixture string) string {
 }
 
 // paperSize resolves a ["size", "orientation"] pair as Dompdf::getPaperSize.
-func paperSize(paper []string) [4]float64 {
-	size := [4]float64{0, 0, 612, 792}
-	if s, ok := pdf.PaperSizes[strings.ToLower(paper[0])]; ok {
-		size = s
+// paperSize is Dompdf::getPaperSize for render.php's [size, orientation]: the
+// size is a paper name or an [x1, y1, x2, y2] array.
+func paperSize(paper []any) [4]float64 {
+	size := pdf.PaperSizes["letter"]
+	switch p := paper[0].(type) {
+	case string:
+		if s, ok := pdf.PaperSizes[strings.ToLower(p)]; ok {
+			size = s
+		}
+	case []any:
+		for i := 0; i < 4 && i < len(p); i++ {
+			v, _ := p[i].(float64)
+			size[i] = v
+		}
 	}
-	if len(paper) > 1 && strings.ToLower(paper[1]) == "landscape" {
-		size[2], size[3] = size[3], size[2]
+	if len(paper) > 1 {
+		if o, _ := paper[1].(string); strings.ToLower(o) == "landscape" {
+			size[2], size[3] = size[3], size[2]
+		}
 	}
 	return size
 }

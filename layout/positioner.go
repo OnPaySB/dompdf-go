@@ -87,10 +87,11 @@ func positionerListBullet(c *Context, f int32) {
 	c.frame(f).SetPosition(&x, &y)
 }
 
-// positionerTableCell is Positioner\TableCell::position (the cellmap is M11).
+// positionerTableCell is Positioner\TableCell::position.
 func positionerTableCell(c *Context, f int32) {
-	// Ported in M11 (Cellmap::get_frame_position); tables cannot lay out
-	// before then.
+	cm := c.cellmapOf(f, "table cell")
+	x, y := c.cmFramePosition(cm, f)
+	c.frame(f).SetPosition(&x, &y)
 }
 
 // positionerTableRow is Positioner\TableRow::position.

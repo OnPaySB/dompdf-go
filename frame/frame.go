@@ -314,89 +314,89 @@ func (f *Frame) containingValue(i int) any {
 // (float) cast maps "auto"/"none" to 0 like PHP's does.
 func (f *Frame) GetMarginWidth() float64 {
 	s := f.Style
-	cbW, _ := f.GetContainingBlock(2)
+	cbW := f.cbRef(2)
 	return phpFloat(s.LengthInPt([]any{
 		mustGet(s, "width"), mustGet(s, "margin_left"), mustGet(s, "margin_right"),
 		mustGet(s, "border_left_width"), mustGet(s, "border_right_width"),
 		mustGet(s, "padding_left"), mustGet(s, "padding_right"),
-	}, &cbW))
+	}, cbW))
 }
 
 // GetMarginHeight is Frame::get_margin_height: the margin box height in pt.
 func (f *Frame) GetMarginHeight() float64 {
 	s := f.Style
-	cbW, _ := f.GetContainingBlock(2)
-	cbH, _ := f.GetContainingBlock(3)
+	cbW := f.cbRef(2)
+	cbH := f.cbRef(3)
 	return phpFloat(s.LengthInPt([]any{
 		mustGet(s, "height"),
 		phpFloat(s.LengthInPt([]any{
 			mustGet(s, "border_top_width"), mustGet(s, "border_bottom_width"),
 			mustGet(s, "margin_top"), mustGet(s, "margin_bottom"),
 			mustGet(s, "padding_top"), mustGet(s, "padding_bottom"),
-		}, &cbW)),
-	}, &cbH))
+		}, cbW)),
+	}, cbH))
 }
 
 // GetContentBox is Frame::get_content_box (x, y, w, h).
 func (f *Frame) GetContentBox() [4]float64 {
 	s := f.Style
-	cbW, _ := f.GetContainingBlock(2)
-	cbH, _ := f.GetContainingBlock(3)
+	cbW := f.cbRef(2)
+	cbH := f.cbRef(3)
 	x, _ := f.GetPosition(0)
 	y, _ := f.GetPosition(1)
 	x += phpFloat(s.LengthInPt([]any{
 		mustGet(s, "margin_left"), mustGet(s, "border_left_width"), mustGet(s, "padding_left"),
-	}, &cbW))
+	}, cbW))
 	y += phpFloat(s.LengthInPt([]any{
 		mustGet(s, "margin_top"), mustGet(s, "border_top_width"), mustGet(s, "padding_top"),
-	}, &cbW))
-	w := phpFloat(s.LengthInPt(mustGet(s, "width"), &cbW))
-	h := phpFloat(s.LengthInPt(mustGet(s, "height"), &cbH))
+	}, cbW))
+	w := phpFloat(s.LengthInPt(mustGet(s, "width"), cbW))
+	h := phpFloat(s.LengthInPt(mustGet(s, "height"), cbH))
 	return [4]float64{x, y, w, h}
 }
 
 // GetPaddingBox is Frame::get_padding_box (x, y, w, h).
 func (f *Frame) GetPaddingBox() [4]float64 {
 	s := f.Style
-	cbW, _ := f.GetContainingBlock(2)
-	cbH, _ := f.GetContainingBlock(3)
+	cbW := f.cbRef(2)
+	cbH := f.cbRef(3)
 	x, _ := f.GetPosition(0)
 	y, _ := f.GetPosition(1)
 	x += phpFloat(s.LengthInPt([]any{
 		mustGet(s, "margin_left"), mustGet(s, "border_left_width"),
-	}, &cbW))
+	}, cbW))
 	y += phpFloat(s.LengthInPt([]any{
 		mustGet(s, "margin_top"), mustGet(s, "border_top_width"),
-	}, &cbW))
+	}, cbW))
 	w := phpFloat(s.LengthInPt([]any{
 		mustGet(s, "padding_left"), mustGet(s, "width"), mustGet(s, "padding_right"),
-	}, &cbW))
+	}, cbW))
 	h := phpFloat(s.LengthInPt([]any{
 		mustGet(s, "padding_top"), mustGet(s, "padding_bottom"),
-		phpFloat(s.LengthInPt(mustGet(s, "height"), &cbH)),
-	}, &cbW))
+		phpFloat(s.LengthInPt(mustGet(s, "height"), cbH)),
+	}, cbW))
 	return [4]float64{x, y, w, h}
 }
 
 // GetBorderBox is Frame::get_border_box (x, y, w, h).
 func (f *Frame) GetBorderBox() [4]float64 {
 	s := f.Style
-	cbW, _ := f.GetContainingBlock(2)
-	cbH, _ := f.GetContainingBlock(3)
+	cbW := f.cbRef(2)
+	cbH := f.cbRef(3)
 	x, _ := f.GetPosition(0)
 	y, _ := f.GetPosition(1)
-	x += phpFloat(s.LengthInPt(mustGet(s, "margin_left"), &cbW))
-	y += phpFloat(s.LengthInPt(mustGet(s, "margin_top"), &cbW))
+	x += phpFloat(s.LengthInPt(mustGet(s, "margin_left"), cbW))
+	y += phpFloat(s.LengthInPt(mustGet(s, "margin_top"), cbW))
 	w := phpFloat(s.LengthInPt([]any{
 		mustGet(s, "border_left_width"), mustGet(s, "padding_left"),
 		mustGet(s, "width"), mustGet(s, "padding_right"),
 		mustGet(s, "border_right_width"),
-	}, &cbW))
+	}, cbW))
 	h := phpFloat(s.LengthInPt([]any{
 		mustGet(s, "border_top_width"), mustGet(s, "padding_top"),
 		mustGet(s, "padding_bottom"), mustGet(s, "border_bottom_width"),
-		phpFloat(s.LengthInPt(mustGet(s, "height"), &cbH)),
-	}, &cbW))
+		phpFloat(s.LengthInPt(mustGet(s, "height"), cbH)),
+	}, cbW))
 	return [4]float64{x, y, w, h}
 }
 
@@ -458,4 +458,14 @@ func containsStr(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// cbRef is a containing block value as a length_in_pt reference size: nil
+// where PHP has null (percentages then resolve against the font size).
+func (f *Frame) cbRef(i int) *float64 {
+	if !f.containingSet[i] {
+		return nil
+	}
+	v := f.containingBlock[i]
+	return &v
 }

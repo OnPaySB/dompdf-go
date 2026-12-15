@@ -286,14 +286,16 @@ Notes: the reflow driver is `FrameReflower/Page` with the render step as a hook 
 
 Done when the float and positioning fixtures pass parity. (Checked 2026-12-15: `go run ./harness/cmd/layoutcheck` 129/164, every remaining difference is inside a table.)
 
-### M11. Tables (port of `Cellmap.php`, `FrameReflower/Table*`, `FrameDecorator/Table*`)
+### M11. Tables (port of `Cellmap.php`, `FrameReflower/Table*`, `FrameDecorator/Table*`) ✅ 2026-12-15
 
-- [ ] Cellmap with colspan and rowspan, column widths (auto and fixed layout, percentages, min and max), as `calculate_column_widths`
-- [ ] Row heights, `vertical-align` in cells, empty cells
-- [ ] `border-collapse: collapse` with border conflict resolution, `separate` with `border-spacing`
-- [ ] Captions, `thead` and `tfoot` repeated on each page, row groups across page breaks
+- [x] Cellmap with colspan and rowspan, column widths (auto and fixed layout, percentages, min and max), as `calculate_column_widths` — 2026-12-15: `layout/cellmap.go` keeps PHP's array semantics: columns, rows and frames in insertion order (`assign_x_positions` and `calculate_column_widths` iterate them), null `used-width`/`height` (`set_row_height` compares null as a boolean, so any non-zero height replaces it), `range()` counting down, and `unset()` leaving gaps in a frame's row list after `remove_row`. `_assign_widths`' three cases in `layout/tablereflow.go`; `table-widths`, `table-spans`, `table-nested`, `OutputTest/table/` 4/4 pass
+- [x] Row heights, `vertical-align` in cells, empty cells — 2026-12-15: `cellReflow` (TableCell reflower), `setCellHeight` (the decorator's `set_cell_height`, moving line-box frames for `middle`/`bottom`), `assign_frame_heights`, `_calculate_height` (`set_frame_heights` is never called in dompdf, so rows are not stretched to a taller table); `table-vertical-align`, `frame-table-fixup` pass
+- [x] `border-collapse: collapse` with border conflict resolution, `separate` with `border-spacing` — 2026-12-15: `resolve_border`/`get_resolved_border` with `BORDER_STYLE_SCORE` (a missing border entry behaves as PHP's null), half widths on cells and the table, separate spacing as cell margins and table padding; `table-border-collapse`, `OutputTest/table/border-resolution-1/2`, `OutputTest/border-rendering/table-1/2` pass
+- [x] Captions, `thead` and `tfoot` repeated on each page, row groups across page breaks — 2026-12-15: `tableSplit` (headers deep-copied before the split row; dompdf collects footers but never repeats them), `rowGroupSplit` with `remove_row`/`remove_row_group`/`update_row_group`, `Table::copy` sharing locked columns; `table-caption-groups`, `page-long-table`, `invoice-long` pass. The harness compares up to the first render point, so the later pages of a split table are checked with M12's multi-page fixtures
 
-Done when the table fixtures and all OnPay templates pass parity for layout.
+Done when the table fixtures and all OnPay templates pass parity for layout. (Checked 2026-12-15: `go run ./harness/cmd/layoutcheck` — 164/164 corpus fixtures identical, all 15 OnPay templates included.)
+
+Notes: `split` now dispatches on the decorator (`Table`, `TableRowGroup`, else `splitAbstract`), and `TableCell` counts as a Block decorator (line boxes, `Block::split`'s line clean-up). Two fixes outside the table code turned up: `Frame`'s box methods (`get_content_box`, `get_margin_width`, …) now pass a null reference size when the containing block is unset, so percentages resolve against the font size as in PHP (visible on unreflowed split-off tables); and layoutcheck's fixture options now accept a paper size given as an `[x1, y1, x2, y2]` array (`courier-dhlec` had silently fallen back to Letter).
 
 ### M12. Pagination
 
