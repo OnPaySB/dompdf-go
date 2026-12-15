@@ -81,6 +81,11 @@ func NewMetrics(canvas Canvas, options Options) *Metrics {
 	return m
 }
 
+// SetCanvas is FontMetrics::setCanvas: measure against another canvas (render()
+// swaps the canvas when @page changes the paper size; PHP's text width cache is
+// keyed by canvas class only and stays).
+func (m *Metrics) SetCanvas(canvas Canvas) { m.canvas = canvas }
+
 // familyMap is a PHP associative array of font families to variant maps: order matters, both for
 // the variant fallbacks and for the JSON cache, so keys are kept in insertion order. Keys that are
 // decimal integers are treated like PHP's numeric string keys (they become JSON lists).

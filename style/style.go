@@ -238,6 +238,58 @@ func (s *Style) SetOrigin(origin int) { s.origin = origin }
 // GetOrigin is Style::get_origin.
 func (s *Style) GetOrigin() int { return s.origin }
 
+// Clone is PHP's `clone $style`: a copy of the property arrays (PHP arrays
+// have value semantics), sharing the stylesheet, config and parent style.
+func (s *Style) Clone() *Style {
+	c := *s
+	c.mediaQueries = append(MediaQueries(nil), s.mediaQueries...)
+	for i := range c.mediaQueries {
+		c.mediaQueries[i] = append([]MediaQuery(nil), s.mediaQueries[i]...)
+	}
+	c.importantProps = s.importantProps.clone()
+	c.props = s.props.clone()
+	c.propsSpecified = s.propsSpecified.clone()
+	c.propsComputed = make(map[string]maybeVal, len(s.propsComputed))
+	for k, v := range s.propsComputed {
+		c.propsComputed[k] = v
+	}
+	c.propsUsed = make(map[string]Value, len(s.propsUsed))
+	for k, v := range s.propsUsed {
+		c.propsUsed[k] = v
+	}
+	c.nonFinalUsed = make(map[string]bool, len(s.nonFinalUsed))
+	for k := range s.nonFinalUsed {
+		c.nonFinalUsed[k] = true
+	}
+	c.propStack = append([]string(nil), s.propStack...)
+	c.varStack = append([]string(nil), s.varStack...)
+	if s.hasBorderRadius != nil {
+		v := *s.hasBorderRadius
+		c.hasBorderRadius = &v
+	}
+	if s.resolvedBorderRb != nil {
+		v := *s.resolvedBorderRb
+		c.resolvedBorderRb = &v
+	}
+	return &c
+}
+
+// clone copies an orderedMap as PHP array assignment does.
+func (o *orderedMap) clone() *orderedMap {
+	c := &orderedMap{
+		keys: append([]string(nil), o.keys...),
+		m:    make(map[string]Value, len(o.m)),
+		has:  make(map[string]bool, len(o.has)),
+	}
+	for k, v := range o.m {
+		c.m[k] = v
+	}
+	for k, v := range o.has {
+		c.has[k] = v
+	}
+	return c
+}
+
 // Reset is Style::reset: clear all non-final used values.
 func (s *Style) Reset() {
 	for prop := range s.nonFinalUsed {

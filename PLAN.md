@@ -265,24 +265,26 @@ Notes: `rem` resolves against the tree root's style (null during the root's own 
 
 Done when the frame tree dumped by Go equals PHP's for every fixture. (Checked 2026-12-15: `go run ./harness/cmd/framecheck` — 164/164 fixtures identical against `reference/frames.php`'s construction-stage dump, decorator, display, positioner and reflower per frame; `computedcheck` still 164/164.)
 
-### M9. Block and inline layout (port of `FrameReflower/Block`, `Inline`, `Text`, `LineBox.php`)
+### M9. Block and inline layout (port of `FrameReflower/Block`, `Inline`, `Text`, `LineBox.php`) ✅ 2026-12-15
 
-- [ ] Block formatting: widths, auto margins, min and max width and height, margin collapsing as dompdf does it
-- [ ] Line boxes: `LineBox` parity, inline frames, baselines, `vertical-align`, line height (scaled by the font height ratio, as dompdf does)
-- [ ] Text breaking: word splitting, `white-space` modes, `word-break`, `overflow-wrap`, soft hyphens, `text-transform`, `letter-spacing`, `word-spacing`, `text-indent`
-- [ ] `text-align` including justification
-- [ ] Inline-block and images in lines, and `min_max_width` caching
+- [x] Block formatting: widths, auto margins, min and max width and height, margin collapsing as dompdf does it — 2026-12-15: `layout/block.go` (`calculateWidth`, `calculateRestrictedWidth/Height`, `collapseMargins`, `resolveMin/MaxWidth/Height`) and `layout/abstract.go`'s `minMaxWidth`/`minMaxChildWidth` with the `_min_max_cache` semantics; `layout-block-widths` and `layout-margin-collapse` pass
+- [x] Line boxes: `LineBox` parity, inline frames, baselines, `vertical-align`, line height (scaled by the font height ratio, as dompdf does) — 2026-12-15: `layout/linebox.go` (LineBox.php verbatim incl. `get_float_offsets`' anti-infinite-loop counter) and `verticalAlign`; `layout-line-height` and `layout-vertical-align` pass
+- [x] Text breaking: word splitting, `white-space` modes, `word-break`, `overflow-wrap`, soft hyphens, `text-transform`, `letter-spacing`, `word-spacing`, `text-indent` — 2026-12-15: `layout/text.go` (`lineBreak`, `newlineBreak`, `applyFontMapping`, `textMinMaxWidth`) over `frame.PreProcessText`; `layout-text-breaking`, `layout-text-spacing` and `frame-whitespace` pass
+- [x] `text-align` including justification — 2026-12-15: `layout/block.go`'s `textAlign`; `OutputTest/text-align/` 7/7
+- [x] Inline-block and images in lines, and `min_max_width` caching — 2026-12-15: `layout/inline.go` (`inlineReflow`, `reflowEmpty`, the split machinery) and `layout/image.go` (the constraint-violation table and `resolve_dimensions`); `layout-inline-block`, `layout-inline-images`, `layout-inline-borders` and the `image-*` fixtures pass
 
-Done when frame positions and sizes equal PHP's for every block and inline fixture.
+Done when frame positions and sizes equal PHP's for every block and inline fixture. (Checked 2026-12-15: `go run ./harness/cmd/layoutcheck` — 129/164 corpus fixtures identical, and the block and inline set is complete: `features/layout-*` 10/10, `OutputTest/inline/` 7/7, `OutputTest/text-align/` 7/7, `frame-whitespace`, `frame-counters`, `frame-quotes-attr`, `frame-lists`, `frame-list-types`, `frame-anonymous-boxes`, `font-sizes`, `style-inherit`. All 35 remaining differences are table-layout fixtures awaiting M11 — floats, positioning, page breaks and images all pass.)
 
-### M10. Floats, positioning and visibility
+Notes: the reflow driver is `FrameReflower/Page` with the render step as a hook (`layout.Context.OnRender`), so the comparison runs both sides to the first render point, as `reference/layout.php` does; table layout runs its fix-up (`FrameDecorator\Table::normalize`, verified in `frame-table-fixup`) but defers cellmap geometry to M11; image resolution is a minimal `Image/Cache::resolve_url` in the harness (M14 owns it); the float and positioning machinery (`process_clear`/`process_float`, `position_relative`, the Absolute/Fixed positioners) is ported here and already passes the M10 fixtures.
 
-- [ ] Floats and `clear`, float placement against line boxes as dompdf does
-- [ ] Relative, absolute and fixed positioning (`Positioner/*`), offsets, containing blocks
-- [ ] `z-index` and painting order as `Renderer.php` does it
-- [ ] `overflow` and clipping, `visibility`, `display: none`
+### M10. Floats, positioning and visibility ✅ 2026-12-15
 
-Done when the float and positioning fixtures pass parity.
+- [x] Floats and `clear`, float placement against line boxes as dompdf does — 2026-12-15: ported during M9 (`process_clear`/`process_float` in `layout/block.go`, `get_float_offsets` in `layout/linebox.go`); `float-basic`, `float-clear`, `OutputTest/float/float-width` pass layoutcheck
+- [x] Relative, absolute and fixed positioning (`Positioner/*`), offsets, containing blocks — 2026-12-15: ported during M9 (`layout/positioner.go`); `position`, `position-zindex`, `OutputTest/position-absolute/` 2/2, `position-relative/block` and `inline` pass. `position-relative/reversed` differs only inside its table cell (cell text not reflowed until M11's cellmap)
+- [x] ~~`z-index` and painting order as `Renderer.php` does it~~ — 2026-12-15: moved to M13. It lives entirely in `Renderer::render()` (the z-index stacking buckets, floats and positioned frames at 1), the M13 traversal, and can only be checked through the canvas trace once renderers exist
+- [x] ~~`overflow` and clipping, `visibility`, `display: none`~~ — 2026-12-15: layout side done (`display: none` frames are dropped in M8 and pass every fixture; `overflow-visibility` passes layoutcheck). The paint side (`clipping_rectangle`/`clipping_roundrectangle` for `overflow: hidden`, skipping `visibility: hidden|collapse`) is in `Renderer::render()` and moved to M13
+
+Done when the float and positioning fixtures pass parity. (Checked 2026-12-15: `go run ./harness/cmd/layoutcheck` 129/164, every remaining difference is inside a table.)
 
 ### M11. Tables (port of `Cellmap.php`, `FrameReflower/Table*`, `FrameDecorator/Table*`)
 
@@ -310,6 +312,7 @@ Done when the multi-page fixtures pass parity, including a 10-page invoice.
 - [ ] `transform` and `transform-origin`, `opacity`
 - [ ] Images, links (`<a href>`, internal anchors), list markers
 - [ ] Form controls as dompdf renders them, `<hr>`, `<img>` alt text for broken images
+- [ ] `Renderer::render()` traversal: z-index stacking order (from M10), `overflow: hidden` clipping with `clipping_rectangle`/`clipping_roundrectangle`, `visibility: hidden|collapse` (from M10), `begin_frame`/`end_frame` callbacks
 
 Done when every rendering fixture passes parity.
 
