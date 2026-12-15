@@ -1,0 +1,6 @@
+/reference/vendor/
+/reference/fonts/
+/out/
+/harness/out/
+*.test
+*.prof

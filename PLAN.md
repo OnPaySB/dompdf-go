@@ -1,0 +1,363 @@
+# dompdf-go plan
+
+Goals, how to reach them, and the milestone checklist for porting dompdf 3.1.6 to Go. Agents pick up work from the [checklist](#checklist) and tick tasks as they finish them; see [AGENTS.md](AGENTS.md).
+
+## Goals
+
+dompdf-go is a Go port of [dompdf](https://github.com/dompdf/dompdf) 3.1.6, the HTML-to-PDF renderer used in production at OnPay (sale invoices, participant tickets, courier labels, commission invoices).
+
+### 1. Parity with dompdf PHP (main goal)
+
+The same HTML, CSS, options and resources must give the same PDF as dompdf 3.1.6 with the CPDF backend.
+
+Parity is measured per fixture by the harness (`harness/`), against the pinned PHP reference (`reference/`):
+
+| Check    | Pass condition                                                                                                                     |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Pages    | Same page count and page sizes                                                                                                     |
+| Text     | Every text run has the same string, font, size and colour, at the same position within 0.01 pt                                     |
+| Graphics | Normalised content streams are equal: same operators, numbers compared after rounding to Cpdf's 3 decimals, resource names ignored |
+| Images   | Same images, at the same place and size; decoded pixels equal (masks included)                                                     |
+| Raster   | At most 0.1% of pixels differ at 100 dpi (pdftoppm), as a backstop                                                                 |
+| Extras   | Same links, outlines, metadata keys, embedded fonts (by glyph set) and warnings                                                    |
+
+The goal is met when every fixture in the corpus passes, the corpus covers every feature in the checklist, and the known deviations list below is empty, except for the out-of-scope items.
+
+PHP floats are IEEE 754 doubles, like Go's `float64`, so exact layout parity is reachable: port arithmetic in the same order, keep the same rounding points (`round()`, `sprintf('%.3F')`), and don't "fix" dompdf behaviour, even where it's wrong (for example, line-height scaled by the font height ratio, or padding on collapsed tables).
+
+### Out of scope
+
+- `isPhpEnabled` (inline `<script type="text/php">` and `PhpEvaluator`): no PHP interpreter. Documented, and the option is rejected.
+- PDFLib and GD backends: CPDF only.
+- Byte-identical files: object numbering, `/ID`, dates and compression bytes may differ.
+
+### Known deviations
+
+None yet. Add each one here with its fixture, and remove it when fixed.
+
+### 2. Speed: at least 5× faster, higher is better
+
+Measured by `harness/bench` on the corpus, against PHP 8.3 with OPcache and dompdf 3.1.6 unpatched, on the same machine, warm (process already running, fonts loaded), median of 21 runs per fixture:
+
+- **Required:** at least 5× faster on every fixture, and on the geometric mean.
+- **Target:** 20× or more on the geometric mean.
+- Also reported: first-document time (cold process), peak memory, and throughput with parallel documents.
+
+Baselines measured on 2026-12-15 by `harness/cmd/bench` (Windows, PHP 8.3.37 CLI with OPcache, no JIT, warm), from production templates. The latest numbers are in `harness/bench.md`.
+
+| Fixture                                           | dompdf 3.1.6 | 5× target |
+| ------------------------------------------------- | ------------ | --------- |
+| `onpay/invoice` (sale invoice, palette PNG logo)  | 359 ms       | 72 ms     |
+| `onpay/invoice-noimg` (sale invoice without logo) | 68 ms        | 14 ms     |
+| `onpay/ticket` (participant ticket, QR code)      | 90 ms        | 18 ms     |
+
+OPcache JIT (tracing) brings the logo invoice to about 296 ms but doesn't help the others, so the baseline stays JIT-off, as production runs.
+
+For reference, fagus (Rust, Chrome-like layout) renders the same documents in 11–13 ms.
+
+### Licence
+
+dompdf is LGPL-2.1, and this port is a derivative work, so dompdf-go is LGPL-2.1 as well. The bundled AFM metrics and `html.css` keep their original licences.
+
+## Approach
+
+### Architecture
+
+One pipeline, the same stages as dompdf, with plain data in between:
+
+```
+HTML bytes ─► html: DOM (arena of nodes)
+           ─► css: rule sets (UA once per process, author per document), indexed
+           ─► style: cascade → computed values per element (shared where equal)
+           ─► frame: frame tree (arena), generated content, anonymous boxes
+           ─► layout: reflow per page (block, inline, float, table, positioned)
+           ─► render: paint frames in dompdf's order onto the canvas
+           ─► pdf: Cpdf-compatible writer → bytes
+```
+
+| Package      | Ports                                                                              |
+| ------------ | ---------------------------------------------------------------------------------- |
+| `pdf`        | `lib/Cpdf.php`, `Adapter/CPDF.php`, `Canvas.php`                                   |
+| `font`       | `FontMetrics.php`, php-font-lib (TTF/OTF, AFM, subsetting)                         |
+| `html`       | `Dompdf::loadHtml`/`processHtml`, masterminds/html5 tree building                  |
+| `css`        | `Css/Stylesheet.php` parsing, `@`-rules, selectors                                 |
+| `style`      | `Css/Style.php`, `Css/Color.php`, `Css/Content.php`, `Css/AttributeTranslator.php` |
+| `frame`      | `Frame.php`, `Frame/*`, `FrameDecorator/*`                                         |
+| `layout`     | `FrameReflower/*`, `LineBox.php`, `Cellmap.php`, `Positioner/*`                    |
+| `render`     | `Renderer.php`, `Renderer/*`                                                       |
+| `image`      | `Image/Cache.php`, Cpdf image handling                                             |
+| `svg`        | Not a port: SVG images through `github.com/boxesandglue/svgreader`                 |
+| `dompdf`     | `Dompdf.php`, `Options.php`, `Helpers.php`: the public API                         |
+| `cmd/dompdf` | CLI and worker                                                                     |
+
+### Porting rules
+
+- Port file by file, keeping PHP names recognisable, so a Go function can be checked against the PHP one beside it.
+- Same arithmetic in the same order: PHP floats and Go `float64` are both IEEE 754 doubles, so identical operations give identical results. Keep every `round()`, `floor()`, `(int)` cast and `sprintf('%.3F')` where dompdf has it.
+- Same tolerance: invalid CSS values, unknown properties and broken images fall back exactly as in PHP, warnings included.
+- Never fix dompdf's quirks in the port (line-height scaled by the font height, padding on collapsed tables, `@page { width }` ignored, palette PNGs without tRNS treated as transparent). They're part of parity. List any deliberate change under Known deviations.
+- Check each stage by dumping its output from PHP and Go and diffing: DOM, rules, computed styles, frame tree, frame boxes, then the PDF. A bug is caught at the earliest stage that differs.
+
+### Algorithms
+
+**HTML.** `golang.org/x/net/html` implements the WHATWG tree builder, as masterminds/html5 approximates it. Differences in implied elements, whitespace text nodes and entity handling are patched in a post-pass, verified by the DOM dump. Nodes live in one slice; children, parent and siblings are `int32` indexes. Attribute names, tag names and class names are interned to small integers once per document.
+
+**CSS parsing.** A single-pass tokenizer over bytes with no regular expressions. It follows `_parse_css` and `_parse_sections` for which input is accepted. Declarations are parsed into (property ID, raw value, important) triples, and selectors into compiled sequences of simple-selector tests. The UA stylesheet (`html.css`) is compiled once at process start and reused read-only by every document.
+
+**Cascade.** Rules are bucketed by their rightmost compound selector's ID, then class, then tag, then universal, as browsers do. Each element only tests rules from its own buckets, and matching runs right to left with an early exit. A per-document ancestor Bloom filter (IDs, classes and tags of ancestors) rejects descendant selectors without walking up the tree. Matched declarations are sorted by (origin, important, specificity, order) with a stable sort, reproducing `specificity()` and dompdf's merge order exactly.
+
+**Styles.** Each property has an integer ID (from the `Style.php` defaults table) and a typed slot: lengths as (value, unit), colours as packed RGBA plus a CMYK flag, keywords as small enums, strings interned. A computed style is a fixed-size struct with a bitset of set properties; inherited properties copy from the parent in one block copy.
+
+Styles are shared: elements with the same parent style, the same matched rule set and no inline style get the same computed style pointer, using a hash of (parent, rule-set ID). Computed values are resolved once per style, not on every read as `__get` does. Lengths are resolved with a per-style cache keyed by reference size, like `single_length_in_pt` but without string keys.
+
+**Frames.** One `Frame` struct per box in a slice: node index, style pointer, display type, box geometry (content, padding, border and margin as float64), and parent, first child, next sibling and previous sibling indexes. Decorator, reflower, positioner and renderer behaviour are functions dispatched on a small display-type enum, replacing dompdf's four objects per frame. Splitting frames at page breaks allocates new frames in the same arena and records the split chain, as `Frame::split` does.
+
+**Text.** Each loaded font gets a dense advance-width table: an array indexed by code point for the BMP, and a map for the rest. It also gets a coverage bitmap, so `font_supports_char` is one bit test and `mapTextToFonts` walks runs without selecting fonts per character. Word widths are cached per (font, size, word) in a small open-addressing table per document, since invoices repeat the same words. Line breaking follows `FrameReflower/Text` exactly (same break opportunities, same split points), working on byte offsets into the UTF-8 string, not on arrays of characters.
+
+**Tables.** The cellmap is a dense grid of `int32` frame indexes with row and column spans, plus per-column min, max and percentage width arrays, computed in one pass as `Cellmap::add_frame` and `calculate_column_widths` do. Min and max content widths are cached on each frame and invalidated only when the frame's content changes. Collapsed borders are resolved once per cell edge into an edge table and reused for layout and painting.
+
+**Layout and pages.** Reflow follows dompdf's recursive order, because parity depends on the order in which frames are measured and split. Page breaking uses the same `check_page_break` decision points. Fixed-position frames are laid out once and painted on each page.
+
+**Images.** PNG chunks are parsed without decoding when the data can pass through: non-interlaced RGB and grey IDAT go straight into a Flate stream with the PNG predictor. Palette images become an Indexed colour space, with palette transparency turned into an SMask through the palette, not per pixel. RGBA and grey-alpha images are split into colour and SMask in one pass over the decoded pixels, using the same values as Cpdf. JPEG passes through as DCTDecode. The embedded result must match Cpdf's, so each passthrough is only used where it gives the same pixels; otherwise the image is decoded and re-encoded as Cpdf does. Decoding and compression run in goroutines while layout continues, and identical images are embedded once, keyed by content hash.
+
+**Fonts.** TTF and OTF tables are read with `encoding/binary` from a memory-mapped file, parsed once per process and shared. Subsetting walks composite glyphs to close the glyph set, then copies `glyf` records and rebuilds `loca`, `hmtx` and `cmap` without re-encoding outlines. UFM metrics are computed as php-font-lib does, so Ascender, Descender, FontBBox and FontHeightOffset are identical.
+
+**PDF output.** Content streams are written into one growing byte buffer per page, with numbers formatted by a fast `%.3F`-equivalent (strconv-based, same rounding as PHP's `number_format`-style output). Page streams are compressed in parallel with pooled `compress/flate` writers at Cpdf's level. Object offsets are tracked as written, and the xref is built at the end.
+
+**Process model.** Fonts, the UA stylesheet, its selector index and AFM tables are loaded once per process. In worker mode, PHP keeps one process alive and sends HTML plus options. Resources are requested back over the protocol when the engine has no direct file access. Documents render concurrently on separate goroutines with no shared mutable state.
+
+### Testing and measuring
+
+- **Fixtures:** OnPay templates rendered to static HTML, plus one small file per feature (`fixtures/features/<area>-<feature>.html`), each linked to the checklist task it covers.
+- **Stage dumps:** `dompdf-go dump --stage=dom|rules|styles|frames|boxes` in Go, and a matching PHP script in `reference/`. Used during porting, before full PDF parity is possible.
+- **PDF parity:** both PDFs are parsed and normalised (text runs, graphics operators, images, links), then compared. pdftoppm rasterisation is a backstop.
+- **Benchmark:** warm medians of 21 runs per fixture for PHP and Go, cold start, memory and parallel throughput, written to `harness/bench.md`.
+
+### Order of work
+
+1. Harness and canvas first (M1, M3): with the PDF writer and comparator in place, every later stage can be checked end to end.
+2. Fonts and text metrics (M4) before layout, since every line depends on them.
+3. Front end (M5–M7), checked by DOM, rule and style dumps.
+4. Frames and layout (M8–M12) in dompdf's order: block and inline, then floats and positioning, tables, then pagination. The OnPay templates should pass by the end of M11.
+5. Rendering, images and SVG (M13–M15), then options (M16).
+6. Integration (M17) once the OnPay templates pass, so the production app can try it early.
+7. Performance work (M18) only after parity holds for a milestone, with parity re-run after every optimisation.
+8. Sign-off and hardening (M19–M20).
+
+### Risks
+
+| Risk                                                             | Mitigation                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Small float differences cascade into different line breaks       | Port arithmetic verbatim, and compare boxes stage by stage so the first divergence is found |
+| HTML5 tree differences between x/net/html and masterminds/html5  | DOM dump comparison on every fixture, and a post-pass for known differences                 |
+| php-font-lib metric quirks (FontHeightOffset, Windows offsets)   | Port its metric code, and compare generated UFM files byte for byte                         |
+| Undocumented dompdf behaviour                                    | The PHP source is the spec; when unclear, write a fixture and observe                       |
+| Speed lost to parity constraints (recursion order, split frames) | Keep the order, make each step cheap: arenas, typed styles, caches                          |
+
+## Checklist
+
+Milestones in order. Each one lists its tasks and when it counts as done. Pick the first unchecked task, work on it, and tick it here as soon as it's done, with the date and a short note (`- [x] ... — 2026-12-15: note`). Tick a milestone only when all its tasks are ticked and its done condition holds, then commit it on master as one commit named `M<n>: <milestone title>` (no push). See [AGENTS.md](AGENTS.md) for how to work.
+
+PHP source to port: `reference/vendor/dompdf/dompdf` (pinned 3.1.6), plus `dompdf/php-font-lib` and `masterminds/html5` beside it. SVG images are the exception: php-svg-lib is under LGPL-3.0, so its source must not be ported or consulted for `svg/`.
+
+### M0. Project setup ✅ 2026-12-15
+
+- [x] Repository, Go module (`github.com/onpaysb/dompdf-go`), PLAN.md and AGENTS.md — 2026-12-15
+- [x] `reference/`: Composer project pinning `dompdf/dompdf` 3.1.6 exactly (with its locked dependencies), and `render.php` that renders a fixture with given options to a PDF and prints timing as JSON — 2026-12-15: dompdf 3.1.6, php-font-lib 1.0.2, php-svg-lib 1.0.2, masterminds/html5 2.13.0, php-css-parser 9.5.0; options from <fixture>.json, font cache in reference/fonts
+- [x] Package layout (`pdf`, `font`, `css`, `style`, `html`, `frame`, `layout`, `render`, `image`, `svg`, `dompdf`, `cmd/dompdf`), each with a doc comment naming the PHP files it ports — 2026-12-15
+- [x] `go vet`, `gofmt` and `go test ./...` pass on an empty skeleton — 2026-12-15
+
+Done when the PHP reference renders a fixture and the Go module builds.
+
+### M1. Parity and benchmark harness ✅ 2026-12-15
+
+- [x] PDF reader in Go for tests: objects, xref and object streams, Flate decoding, content stream tokenizer — 2026-12-15: `harness/pdfread` (objects found by scanning, object streams, Flate + PNG/TIFF predictors, inline images)
+- [x] Normaliser: text runs (string via font encoding or ToUnicode, font, size, colour, position), graphics operators with numbers rounded to 3 decimals, images (pixels and placement), links, outlines, metadata — 2026-12-15: `harness/pdfnorm`; fonts by BaseFont without subset tag, widths, descriptor and TrueType glyph set; ToUnicode and WinAnsi/Differences decoding
+- [x] Comparator: diff of two normalised PDFs, with the first differences in readable form — 2026-12-15: `pdfnorm.Compare` with look-ahead resync; CLI `harness/cmd/pdfdiff` (`-dump` to print)
+- [x] Raster backstop: render both with pdftoppm and count differing pixels — 2026-12-15: `harness/raster`, pdftoppm locally or on another host over ssh (`DOMPDF_GO_RASTER_SSH`); channel threshold 8/255
+- [x] `harness/parity`: runs every fixture through PHP and Go and writes a pass/fail report (`harness/report.md`) — 2026-12-15: `go run ./harness/cmd/parity [-filter] [-raster] [-self]`; PDFs in out/php and out/go
+- [x] `harness/bench`: medians of 21 warm runs per fixture for PHP and Go, cold first-document time, peak memory, speed-up and geometric mean (`harness/bench.md`) — 2026-12-15: `go run ./harness/cmd/bench [-filter] [-runs]`; cmd/dompdf must accept `<in> <out> --runs=N` and print the same JSON as reference/render.php
+
+Done when a fixture rendered twice by PHP passes against itself, and a deliberately changed one fails with a useful diff. (Checked 2026-12-15: `parity -self` 4/4 with raster 0.000%; a font-size or padding change shows the first moved operations.)
+
+### M2. Fixture corpus ✅ 2026-12-15
+
+- [x] OnPay templates rendered to HTML with test data: user sale invoice (with and without logo, palette and RGBA logos, long product lists over several pages), manager sale invoice, participant ticket, employee, affiliate and dropship commission invoices, and Pos Malaysia, Ninja Van, J&T and DHL eCommerce labels (A4 and A6 thermal) — 2026-12-15: 15 fixtures in `fixtures/onpay` (captured through web tinker with a capturing PDF wrapper; dropship/staff commissions and courier sales are in-memory models; DHL label is a synthetic PNG). Logos copied to `fixtures/onpay/images`. invoice-long is 4 pages; a 10-page one is still needed for M12
+- [x] Feature fixtures, one small file per feature, for every task in M5–M15 (named `fixtures/features/<area>-<feature>.html`) — 2026-12-15: 94 fixtures from `php fixtures/generate.php` (assets generated deterministically: PNGs of every colour type and bit depth, JPEG/GIF/BMP/WebP, SVG; Arimo for @font-face)
+- [x] dompdf's own test documents, if its repository has any that aren't covered — 2026-12-15: 53 OutputTest documents from dompdf v3.1.6 in `fixtures/dompdf` (fetched with gh api)
+- [x] Options matrix: DPI, paper sizes and orientation, `font_height_ratio`, default font, subsetting on and off, HTML5 parser on and off — 2026-12-15: covered by `features/options-*`, `image-dpi`, `page-paper-option`, `font-face-ttf-subset`, `html4-parser` (options in `<fixture>.json`; `canvas` key drives page_text/page_line)
+
+Done when every feature fixture renders in PHP without errors and is listed in `fixtures/index.md` with the checklist task it covers. (2026-12-15: 162 fixtures, `parity -self` passes on all; render.php chroot is the `fixtures` directory, and the Go CLI must use the same rule.)
+
+### M3. PDF writer (port of `lib/Cpdf.php` and `Adapter/CPDF.php`)
+
+- [ ] Document structure: catalog, pages tree, page objects, resources, xref, trailer, `/ID`, info dictionary, PDF version
+- [ ] Content streams with Flate compression, and the same number formatting as Cpdf (`%.3F`)
+- [ ] Graphics state: colour (RGB, CMYK, grey), line width, cap, join, dash, opacity (ExtGState), save and restore, transforms
+- [ ] Paths: line, rectangle, polygon, ellipse, arc, Bézier curves, fill and stroke rules, rounded rectangles as Cpdf draws them
+- [ ] Clipping: rectangles, rounded rectangles, polygons
+- [ ] Text: core fonts with WinAnsi encoding, Unicode fonts (Identity-H, CIDFontType2, ToUnicode), word and character spacing, text rendering mode, rotation
+- [ ] Images: XObjects for JPEG (DCT), PNG (Flate with predictor), SMask, image reuse by key
+- [ ] Links, internal destinations and named anchors, annotations
+- [ ] Outlines (bookmarks) if dompdf emits them, page labels, viewer preferences, JavaScript embedding (`isJavascriptEnabled`)
+- [ ] Encryption and permissions (Cpdf `setEncryption`)
+- [ ] `page_text`, `page_script` equivalents and the `{PAGE_NUM}` and `{PAGE_COUNT}` placeholders
+
+Done when the canvas fixtures (drawn through the canvas API directly) match the PHP output.
+
+### M4. Fonts (port of `FontMetrics.php`, php-font-lib)
+
+- [ ] AFM parsing for the 14 core fonts, using dompdf's bundled `lib/fonts/*.afm`, with the same JSON-cache semantics
+- [ ] TrueType and OpenType parsing: `head`, `hhea`, `hmtx`, `maxp`, `cmap` (formats 0, 4, 6, 12), `name`, `OS/2`, `post`, `loca`, `glyf`, `kern` if used, CFF for OTF
+- [ ] UFM generation equivalent to php-font-lib, so the metrics (Ascender, Descender, FontBBox, widths, FontHeightOffset) are the same
+- [ ] Font registry: `installed-fonts.json` handling, family and variant lookup, generic families and the default font, `font_dir` and `font_cache`
+- [ ] `@font-face` loading (local file, data URI, remote when allowed), font-weight and style matching as dompdf does
+- [ ] Subsetting that keeps the same glyphs, and full embedding when subsetting is off
+- [ ] `mapTextToFonts` and `font_supports_char` parity (fallback across the font-family list)
+- [ ] Text width and font height (`getTextWidth`, `getFontHeight` with `font_height_ratio`, `getFontBaseline`)
+
+Done when text width and height match PHP for every core font and for Arimo and DejaVu Sans across a sample of strings and sizes.
+
+### M5. HTML loading (port of `Dompdf::loadHtml`, `processHtml`)
+
+- [ ] HTML5 parsing matching masterminds/html5 (tree shape, whitespace text nodes, entities, implied elements), and the HTML4 path through libxml when `enable_html5_parser` is off
+- [ ] Encoding detection (meta charset, `convert_entities`), BOM handling
+- [ ] Preprocessing that dompdf does: `<link rel=stylesheet>` and `<style>` collection, `<base href>`, `media` attributes, `<title>` and `<meta>` info, `dompdf` page-break helpers, removal of comments and scripts as dompdf does
+- [ ] XHTML and XML input path
+
+Done when the DOM dumped by Go equals the DOM dumped by PHP for all fixtures.
+
+### M6. CSS parsing (port of `Css/Stylesheet.php` parsing)
+
+- [ ] Tokeniser and parser with the same tolerance for invalid input as `_parse_css`, `_parse_sections` and `_parse_properties`
+- [ ] `@import`, `@media` (print, screen, all, and the media query subset dompdf supports), `@page` (with `:first`, `:left`, `:right`, and size and margins), `@font-face`
+- [ ] Origins (UA, user, author), specificity and `!important` exactly as `specificity()`
+- [ ] Custom properties and `var()` with fallbacks and cycles, `calc()` and the other math functions dompdf supports
+- [ ] `html.css` parsed and indexed once per process
+
+Done when the parsed rule list (selector, origin, specificity, declarations) equals PHP's for every fixture stylesheet.
+
+### M7. Style system (port of `Css/Style.php`, `Css/Color.php`, `Css/Content.php`)
+
+- [ ] Property table: every property, alias, shorthand, default and inherited flag from `Style.php`
+- [ ] Shorthand expansion (`_set_*`) and longhand computation (`_compute_*`) for every property, with the same invalid-value handling
+- [ ] Used values (`_get_*`), length resolution (`length_in_pt`, percentages, em, rem, ex, ch, vw and vh as dompdf treats them), colours (named, hex, rgb, hsl, cmyk, transparent, currentcolor)
+- [ ] Cascade and inheritance (`merge`, `inherit`), `inherit`, `initial`, `unset`
+- [ ] Selector matching for every selector `selectorToXpath` supports: type, universal, ID, class, attribute operators, descendant, child, adjacent and general siblings, `:first-child`, `:last-child`, `:only-child`, `:nth-*`, `:first-of-type` and the rest, `:not`, `:root`, `:empty`, `:link`, `:checked`, `:disabled`, `::before`, `::after`, `::marker` if supported
+- [ ] Typed storage, property IDs, style sharing, and the indexed matcher with the ancestor Bloom filter
+
+Done when every computed and used value of every element equals PHP's for every fixture (dump both and compare).
+
+### M8. Frame tree (port of `Frame.php`, `Frame/*`, `FrameDecorator/*` construction)
+
+- [ ] Frame construction from the DOM by display type, anonymous block and inline boxes, table fix-up (anonymous rows, cells and row groups) as dompdf does
+- [ ] Generated content: `::before`, `::after`, `content` values, counters (`counter-reset`, `counter-increment`, `counter()`, `counters()`), quotes, `attr()`
+- [ ] List items and markers: bullet shapes, images, all `list-style-type` numbering systems dompdf supports, `list-style-position`
+- [ ] White-space processing as `FrameReflower/Text::pre_process_text` does
+
+Done when the frame tree dumped by Go equals PHP's for every fixture.
+
+### M9. Block and inline layout (port of `FrameReflower/Block`, `Inline`, `Text`, `LineBox.php`)
+
+- [ ] Block formatting: widths, auto margins, min and max width and height, margin collapsing as dompdf does it
+- [ ] Line boxes: `LineBox` parity, inline frames, baselines, `vertical-align`, line height (scaled by the font height ratio, as dompdf does)
+- [ ] Text breaking: word splitting, `white-space` modes, `word-break`, `overflow-wrap`, soft hyphens, `text-transform`, `letter-spacing`, `word-spacing`, `text-indent`
+- [ ] `text-align` including justification
+- [ ] Inline-block and images in lines, and `min_max_width` caching
+
+Done when frame positions and sizes equal PHP's for every block and inline fixture.
+
+### M10. Floats, positioning and visibility
+
+- [ ] Floats and `clear`, float placement against line boxes as dompdf does
+- [ ] Relative, absolute and fixed positioning (`Positioner/*`), offsets, containing blocks
+- [ ] `z-index` and painting order as `Renderer.php` does it
+- [ ] `overflow` and clipping, `visibility`, `display: none`
+
+Done when the float and positioning fixtures pass parity.
+
+### M11. Tables (port of `Cellmap.php`, `FrameReflower/Table*`, `FrameDecorator/Table*`)
+
+- [ ] Cellmap with colspan and rowspan, column widths (auto and fixed layout, percentages, min and max), as `calculate_column_widths`
+- [ ] Row heights, `vertical-align` in cells, empty cells
+- [ ] `border-collapse: collapse` with border conflict resolution, `separate` with `border-spacing`
+- [ ] Captions, `thead` and `tfoot` repeated on each page, row groups across page breaks
+
+Done when the table fixtures and all OnPay templates pass parity for layout.
+
+### M12. Pagination
+
+- [ ] Page boxes from `@page`: size keywords and lengths, orientation, margins, `:first`, `:left`, `:right`
+- [ ] Breaks: `page-break-before`, `-after`, `-inside`, the `break-*` aliases, `orphans`, `widows`, forced and unforced breaks as `FrameDecorator/Page::check_page_break`
+- [ ] Fixed-position elements repeated on every page
+- [ ] Page counters: `counter(page)`, `counter(pages)`, and the placeholders replaced after layout as dompdf does
+
+Done when the multi-page fixtures pass parity, including a 10-page invoice.
+
+### M13. Rendering (port of `Renderer/*`)
+
+- [ ] Backgrounds: colour, image, repeat, position, size, attachment, as `Renderer/AbstractRenderer::_background_image`
+- [ ] Borders of every style (solid, dashed, dotted, double, groove, ridge, inset, outset), `border-radius`, outlines
+- [ ] Text drawing, `text-decoration` (underline, overline, line-through), colour, opacity
+- [ ] `transform` and `transform-origin`, `opacity`
+- [ ] Images, links (`<a href>`, internal anchors), list markers
+- [ ] Form controls as dompdf renders them, `<hr>`, `<img>` alt text for broken images
+
+Done when every rendering fixture passes parity.
+
+### M14. Images (port of `Image/Cache.php`, `FrameDecorator/Image`, Cpdf image functions)
+
+- [ ] Resolving: local paths with chroot checks, data URIs, remote URLs when enabled, allowed protocols and hosts, `artifactPathValidation`
+- [ ] JPEG passthrough, PNG (greyscale, RGB, palette, alpha, tRNS, interlaced, 16-bit) with the same embedded result as Cpdf, GIF, BMP and WebP conversion as dompdf does
+- [ ] Image sizing (intrinsic size, DPI, width and height attributes, `max-width`), broken image placeholder
+- [ ] Per-document image cache and reuse
+
+Done when the image fixtures pass parity, including palette and RGBA logos.
+
+### M15. SVG
+
+- [ ] SVG images drawn with `github.com/boxesandglue/svgreader` (BSD-3-Clause, standard library only), not a port of php-svg-lib, whose LGPL-3.0 licence would apply to the binary
+- [ ] SVG as `<img>` and as data URI
+
+Done when the SVG fixtures pass parity by position.
+
+### M16. Options and warnings (port of `Options.php`, `Helpers.php`)
+
+- [ ] Every option in `Options.php` with the same defaults and setters, including `isPhpEnabled` rejected
+- [ ] Warnings collected as dompdf records them (`record_warnings`, `$_dompdf_warnings`)
+- [ ] Debug options that change output (`debugLayout`, `debugLayoutLines`, `debugLayoutBlocks`, `debugLayoutInline`, `debugLayoutPaddingBox`)
+
+Done when the options matrix fixtures pass parity.
+
+### M17. API and integration
+
+- [ ] Go API mirroring `Dompdf`: `New(options)`, `LoadHTML`, `LoadHTMLFile`, `SetPaper`, `SetBasePath`, `Render`, `Output`, `GetCanvas` for page text and scripts
+- [ ] CLI (`cmd/dompdf`): HTML file or stdin to PDF, options as flags
+- [ ] Worker mode: long-running process with a length-prefixed protocol over stdin and stdout, warm fonts and UA stylesheet, resource callbacks, concurrent documents
+- [ ] PHP client (Composer package) with a Laravel driver that can replace `barryvdh/laravel-dompdf` calls (`Pdf::loadView()->setPaper()->output()`)
+- [ ] Release builds for Linux x64 and arm64, Windows x64, macOS
+
+Done when the production app can render its invoices through the PHP client with no template changes.
+
+### M18. Performance
+
+- [ ] Profile with pprof on the corpus and record the top costs in `harness/bench.md`
+- [ ] At least 5× faster than PHP on every fixture and on the geometric mean
+- [ ] 20× or more on the geometric mean (target)
+- [ ] Cold first-document time and peak memory recorded, no regressions in parity
+
+Done when the first two tasks hold on the latest `harness/bench.md`.
+
+### M19. Parity sign-off
+
+- [ ] Every fixture passes `harness/parity`
+- [ ] Known deviations in Goals is empty apart from out-of-scope items
+- [ ] OnPay templates checked visually side by side as well
+
+Done when both goals hold; record the date and the report links here.
+
+### M20. Hardening
+
+- [ ] Fuzz tests for the HTML, CSS, font and image parsers, and for whole documents
+- [ ] Limits and timeouts for pathological input (deep nesting, huge tables, giant images)
+- [ ] `go test -race` clean, CI workflow running tests, parity and bench
