@@ -1,10 +1,13 @@
 package pdf
 
 import (
+	"sort"
+
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/onpaysb/dompdf-go/font/fontlib"
 	"io"
 	"os"
 	"path"
@@ -705,13 +708,13 @@ func (c *Cpdf) processFont(o *fontObj) (fontOptions, bool) {
 		stemV = "120"
 	}
 
-	if font.isSubsetting {
-		// Subsetting needs the TrueType subsetter (milestone M4)
-		panic("pdf: font subsetting is not implemented yet")
-	}
 	data, err := os.ReadFile(fbfile)
 	if err != nil {
 		data = nil
+	}
+	if font.isSubsetting {
+		adobeFontName = subsettingTag(font.FontNum) + "+" + adobeFontName
+		data = c.subsetFont(o.fontFileName, font, data)
 	}
 
 	c.numObj++
@@ -866,3 +869,77 @@ func (c *Cpdf) FontDescender(size float64) float64 {
 
 var _ = io.EOF
 var _ = path.Base
+
+// subsettingTag is Cpdf::getFontSubsettingTag: "SUB" and the font number in base 26 written with letters.
+func subsettingTag(fontNum int) string {
+	b26 := []byte(strings.ToUpper(strconv.FormatInt(int64(fontNum), 26)))
+	for i, ch := range b26 {
+		if ch <= '9' {
+			b26[i] = 'A' + (ch - '0')
+		} else {
+			b26[i] = ch + 10
+		}
+	}
+	s := string(b26)
+	for len(s) < 3 {
+		s = "A" + s
+	}
+	return "SUB" + s
+}
+
+// subsetFont subsets a TrueType font to the characters the document used, as processFont does with php-font-lib,
+// and sets the font's CID widths and CID to GID map from the subset font. It returns the font file to embed.
+func (c *Cpdf) subsetFont(fontFileName string, font *Font, data []byte) []byte {
+	subset := append(c.stringSubsets[fontFileName], 32)
+	c.stringSubsets[fontFileName] = subset
+	codes := append([]int(nil), subset...)
+	sort.Ints(codes)
+
+	f, err := fontlib.Parse(data)
+	if err != nil {
+		return data
+	}
+	f.SetSubset(codes)
+	f.Reduce()
+	out := f.Encode("OS/2")
+
+	// Read the widths and the character map back from the new font
+	nf, err := fontlib.Parse(out)
+	if err != nil {
+		return data
+	}
+	m := nf.UnicodeCharMap()
+	if m == nil {
+		return data
+	}
+	maxCID := -1
+	for _, cid := range m.Keys {
+		if cid != 0xFFFF && cid > maxCID {
+			maxCID = cid
+		}
+	}
+	cidtogid := make([]byte, max(maxCID*2+1, 0), maxCID*2+2)
+	var widths []cidWidth
+	for _, cid := range m.Keys {
+		if cid == 0xFFFF {
+			continue
+		}
+		gid := m.Vals[cid]
+		if cid >= 0 && cid < 0xFFFF && gid != 0 {
+			if cid*2+1 >= len(cidtogid) {
+				cidtogid = append(cidtogid, make([]byte, cid*2+2-len(cidtogid))...)
+			}
+			cidtogid[cid*2] = byte(gid >> 8)
+			cidtogid[cid*2+1] = byte(gid)
+		}
+		w, ok := nf.AdvanceWidth(gid)
+		if !ok {
+			w, _ = nf.AdvanceWidth(0)
+		}
+		widths = append(widths, cidWidth{cid, nf.NormalizeFUnit(w)})
+	}
+	font.cidWidths = widths
+	font.CIDtoGID = base64.StdEncoding.EncodeToString(gzcompress(cidtogid))
+	font.CIDtoGIDCompressed = true
+	return out
+}

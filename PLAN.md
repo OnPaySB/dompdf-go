@@ -28,6 +28,7 @@ PHP floats are IEEE 754 doubles, like Go's `float64`, so exact layout parity is 
 ### Out of scope
 
 - `isPhpEnabled` (inline `<script type="text/php">` and `PhpEvaluator`): no PHP interpreter. Documented, and the option is rejected.
+- The legacy `dompdf_font_family_cache.php` font family importer and `phar://` URLs: both need PHP's interpreter or its phar support. The `installed-fonts.json` path is implemented.
 - PDFLib and GD backends: CPDF only.
 - Byte-identical files: object numbering, `/ID`, dates and compression bytes may differ.
 
@@ -208,18 +209,20 @@ Done when the canvas fixtures (drawn through the canvas API directly) match the 
 
 Notes: dompdf queries a stale canvas (its first adapter) during style resolution, and only the second adapter's PDF is output; the tracer records only the live one. An explicit null dash style writes no `d` operator, while the `[]` default writes `[ ] 0 d`: `Canvas` keeps nil and empty apart. PDF writer speed on the same calls (warm medians, Go vs PHP Cpdf): invoice 40 vs 287 ms, invoice-long 46 vs 292 ms, ticket 7 vs 64 ms, invoice-noimg 1.1 vs 2.7 ms.
 
-### M4. Fonts (port of `FontMetrics.php`, php-font-lib)
+### M4. Fonts (port of `FontMetrics.php`, php-font-lib) ✅ 2026-12-15
 
-- [ ] AFM parsing for the 14 core fonts, using dompdf's bundled `lib/fonts/*.afm`, with the same JSON-cache semantics
-- [ ] TrueType and OpenType parsing: `head`, `hhea`, `hmtx`, `maxp`, `cmap` (formats 0, 4, 6, 12), `name`, `OS/2`, `post`, `loca`, `glyf`, `kern` if used, CFF for OTF
-- [ ] UFM generation equivalent to php-font-lib, so the metrics (Ascender, Descender, FontBBox, widths, FontHeightOffset) are the same
-- [ ] Font registry: `installed-fonts.json` handling, family and variant lookup, generic families and the default font, `font_dir` and `font_cache`
-- [ ] `@font-face` loading (local file, data URI, remote when allowed), font-weight and style matching as dompdf does
-- [ ] Subsetting that keeps the same glyphs, and full embedding when subsetting is off
-- [ ] `mapTextToFonts` and `font_supports_char` parity (fallback across the font-family list)
-- [ ] Text width and font height (`getTextWidth`, `getFontHeight` with `font_height_ratio`, `getFontBaseline`)
+- [x] AFM parsing for the 14 core fonts, using dompdf's bundled `lib/fonts/*.afm`, with the same JSON-cache semantics — 2026-12-15: `pdf/font.go` (AFM and UFM, `.afm.json`/`.ufm.json` caches in PHP key order), verified by the M3 replays
+- [x] TrueType and OpenType parsing: `head`, `hhea`, `hmtx`, `maxp`, `cmap` (formats 0, 4, 6, 12), `name`, `OS/2`, `post`, `loca`, `glyf`, `kern` if used, CFF for OTF — 2026-12-15: `font/fontlib` reads what php-font-lib reads for dompdf; like php-font-lib it drops cmap formats 0, 6, 8, 10, 13 and 14 and keeps 4 and 12. Not ported: cmap format 2 and the legacy CJK name encodings (SJIS, GB18030, Big5, UHC), which only matter for fonts without a Unicode cmap; CFF isn't needed, since Cpdf embeds only `.ttf` files
+- [x] UFM generation equivalent to php-font-lib, so the metrics (Ascender, Descender, FontBBox, widths, FontHeightOffset) are the same — 2026-12-15: `File.UFM()`; `fontcheck` compares it with `reference/ufm.php`: 14 of 14 byte-identical. Quirks kept: no CapHeight or XHeight (php-font-lib's `instanceof glyf` check never holds), and kern pairs keyed by glyph ID but looked up as character codes
+- [x] Font registry: `installed-fonts.json` handling, family and variant lookup, generic families and the default font, `font_dir` and `font_cache` — 2026-12-15: `font/metrics.go` (bundled and user family maps in PHP array order, PHP-`json_encode` write-back of `installed-fonts.json` in `font/json.go`), `dompdf/options.go` for the protocol rules; `go run ./harness/cmd/metricscheck` compares the registry with PHP (`getType`, `getFamily`, `getFont` incl. the falsy-family and static-cache quirks and the default-font fallback chain)
+- [x] `@font-face` loading (local file, data URI, remote when allowed), font-weight and style matching as dompdf does — 2026-12-15: `font/register.go` (registerFont: variant naming via getType, iconv-style ASCII transliteration of the file prefix, md5 names, UFM via fontlib, protocol rules and fetching in `font/url.go`); local, data URI, remote-disabled and bad-file cases in metricscheck. Approximation: the iconv transliteration table covers Latin letters and punctuation; exotic scripts make the prefix empty as a failed iconv would
+- [x] Subsetting that keeps the same glyphs, and full embedding when subsetting is off — 2026-12-15: `font/fontlib` ports php-font-lib's parse, `setSubset`, `reduce` and `encode` with its quirks (rebuilt composite flags, format 4 cmap only, name records re-encoded as UTF-16BE, head checksum zeroed); `go run ./harness/cmd/fontcheck` compares it with `reference/subset.php`: 56 of 56 subsets byte-identical (14 fonts × 4 texts); all 158 non-SVG replays match
+- [x] `mapTextToFonts` and `font_supports_char` parity (fallback across the font-family list) — 2026-12-15: `font/text.go` MapTextToFonts (quirks kept: the last run keeps length 0, `count` stops at the first font change); `font_supports_char` is `Canvas.FontSupportsChar` in `pdf/canvas.go`, verified by the M3 replays
+- [x] Text width and font height (`getTextWidth`, `getFontHeight` with `font_height_ratio`, `getFontBaseline`) — 2026-12-15: `font/text.go` delegates to the canvas over `Cpdf` (same arithmetic as the replay-verified `Cpdf::getTextWidth`), with getTextWidth's short-string cache; metricscheck compares width, height and baseline for the 14 core fonts, Arimo and DejaVu Sans at 11 sizes × 10 strings × 4 spacings × 2 font_height_ratios, all equal to 10 decimals
 
-Done when text width and height match PHP for every core font and for Arimo and DejaVu Sans across a sample of strings and sizes.
+Done when text width and height match PHP for every core font and for Arimo and DejaVu Sans across a sample of strings and sizes. (Checked 2026-12-15: `metricscheck` 31,422 lines equal, 0 differ, at font_height_ratio 1.1 and 1.3.)
+
+Note: `getFont`'s static cache is per document in Go instead of per PHP process, which cannot change any document's output. The legacy `dompdf_font_family_cache.php` importer is out of scope (it evaluates a PHP file).
 
 ### M5. HTML loading (port of `Dompdf::loadHtml`, `processHtml`)
 
