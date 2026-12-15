@@ -323,14 +323,23 @@ var VerticalAlignKeywords = []string{"baseline", "bottom", "middle",
 // BlockLevelTypes is Style::BLOCK_LEVEL_TYPES.
 var blockLevelTypes = []string{"block", "list-item", "table"}
 
+// BlockLevelTypes exposes the display types of Style::BLOCK_LEVEL_TYPES.
+var BlockLevelTypes = blockLevelTypes
+
 // InlineLevelTypes is Style::INLINE_LEVEL_TYPES.
 var inlineLevelTypes = []string{"inline", "inline-block", "inline-table"}
+
+// InlineLevelTypes exposes the display types of Style::INLINE_LEVEL_TYPES.
+var InlineLevelTypes = inlineLevelTypes
 
 // TableInternalTypes is Style::TABLE_INTERNAL_TYPES.
 var tableInternalTypes = []string{
 	"table-row-group", "table-header-group", "table-footer-group",
 	"table-row", "table-cell", "table-column-group", "table-column", "table-caption",
 }
+
+// TableInternalTypes exposes the display types of Style::TABLE_INTERNAL_TYPES.
+var TableInternalTypes = tableInternalTypes
 
 // InlineTypes is Style::INLINE_TYPES.
 var InlineTypes = []string{"inline"}

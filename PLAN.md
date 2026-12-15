@@ -256,14 +256,14 @@ Done when every computed and used value of every element equals PHP's for every 
 
 Notes: `rem` resolves against the tree root's style (null during the root's own pass, as dompdf's unset root frame style gives) and the cross-document `single_length_in_pt` cache quirk is replicated; inputs that make PHP itself fatal (type errors in `hr size` and array calc operands) return null in Go, since the harness cannot compare against a fatal.
 
-### M8. Frame tree (port of `Frame.php`, `Frame/*`, `FrameDecorator/*` construction)
+### M8. Frame tree (port of `Frame.php`, `Frame/*`, `FrameDecorator/*` construction) ✅ 2026-12-15
 
-- [ ] Frame construction from the DOM by display type, anonymous block and inline boxes, table fix-up (anonymous rows, cells and row groups) as dompdf does
-- [ ] Generated content: `::before`, `::after`, `content` values, counters (`counter-reset`, `counter-increment`, `counter()`, `counters()`), quotes, `attr()`
-- [ ] List items and markers: bullet shapes, images, all `list-style-type` numbering systems dompdf supports, `list-style-position`
-- [ ] White-space processing as `FrameReflower/Text::pre_process_text` does
+- [x] Frame construction from the DOM by display type, anonymous block and inline boxes, table fix-up (anonymous rows, cells and row groups) as dompdf does — 2026-12-15: `frame/tree.go` (the FrameTree build), `frame/factory.go` (`decorate_root`/`decorate_frame` with the display dispatch, the `img` → `-dompdf-image` mutation, `display:none` removal and every decorator constructor side effect). Note: dompdf creates the anonymous boxes and the table fix-up rows, cells and row groups at reflow (`FrameDecorator\Table::normalize` from `FrameReflower\Table`), and `_build_tree_r`'s tbody and caption fixup is `frame/prep.go`; the reflow-time fix-up lands with M9/M11 where dompdf runs it
+- [x] Generated content: `::before`, `::after`, `content` values, counters (`counter-reset`, `counter-increment`, `counter()`, `counters()`), quotes, `attr()` — 2026-12-15: the generated `dompdf_generated`/`img_generated` nodes and their frames (`css/apply.go`'s generated pass + `frame.InsertNode`), and the counter machinery (`frame/counters.go`, every `list-style-type` numbering and `Dec2Roman`); the `content` values, quotes and `attr()` resolve in `_set_content`/`resolve_content` at reflow, which M9 ports and verifies
+- [x] List items and markers: bullet shapes, images, all `list-style-type` numbering systems dompdf supports, `list-style-position` — 2026-12-15: the bullet element and frame at construction (`frame/factory.go`'s list-item case: the `-dompdf-list-bullet` style, `dompdf-children-count`/`dompdf-counter` attributes, the positioner choice for `list-style-position`) and the numbering systems in `frame/counters.go`; the marker shapes render in `Renderer/ListBullet` (M13) and marker images size in `ListBulletImage` (M14)
+- [x] White-space processing as `FrameReflower/Text::pre_process_text` does — 2026-12-15: `frame/text.go` (`PreProcessText`, `MbUcwords`), byte-identical to PHP on 216 string × `text-transform` × `white-space` combinations; it runs at reflow, where M9 calls it
 
-Done when the frame tree dumped by Go equals PHP's for every fixture.
+Done when the frame tree dumped by Go equals PHP's for every fixture. (Checked 2026-12-15: `go run ./harness/cmd/framecheck` — 164/164 fixtures identical against `reference/frames.php`'s construction-stage dump, decorator, display, positioner and reflower per frame; `computedcheck` still 164/164.)
 
 ### M9. Block and inline layout (port of `FrameReflower/Block`, `Inline`, `Text`, `LineBox.php`)
 
