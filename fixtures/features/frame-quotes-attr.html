@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>body { font-family: Helvetica; font-size: 10pt; }</style>
+</head>
+<body>
+<style>q { quotes: "«" "»" "‹" "›"; } a::after { content: " (" attr(href) ")"; } .t::before { content: attr(data-label) ": "; } .o::before { content: open-quote; } .o::after { content: close-quote; }</style><p><q>outer <q>inner</q> outer</q></p><a href="https://example.com">link</a><p class="t" data-label="Label">text</p><p class="o">quotes from content</p>
+</body>
+</html>

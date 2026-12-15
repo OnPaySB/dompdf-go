@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>body { font-family: Helvetica; font-size: 10pt; }</style>
+</head>
+<body>
+<style>:root { --main: #369; --pad: 6px; --w: 50%; } .a { color: var(--main); padding: var(--pad); border: 1px solid var(--missing, #c00); } .b { width: calc(var(--w) - 20px); background: #eee; } .c { margin-left: calc(1em + 10pt); } .d { --main: green; color: var(--main); } .e { width: min(200px, 50%); background: #def; } .f { width: max(100px, 10%); background: #fed; } .g { width: clamp(50px, 30%, 150px); background: #efe; } .h { --x: var(--y); --y: var(--x); color: var(--x, purple); }</style><div class="a">var</div><div class="b">calc width</div><div class="c">calc margin</div><div class="d">local var</div><div class="e">min</div><div class="f">max</div><div class="g">clamp</div><div class="h">cycle</div>
+</body>
+</html>

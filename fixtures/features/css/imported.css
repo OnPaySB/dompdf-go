@@ -1,0 +1,2 @@
+.imported { color: #c00; border: 1px solid #c00; }
+@import url("nested.css");

@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>body { font-family: Helvetica; font-size: 10pt; }</style>
+</head>
+<body>
+<style>p { color: red; } .c { color: green; } #i { color: blue; } p.c { color: purple; } .x { color: orange !important; } #j { color: navy; } div > p.c.d { color: teal; }</style><p class="c">class</p><p id="i" class="c">id</p><p id="j" class="x">important beats id</p><div><p class="c d">two classes</p></div><p class="c" style="color: maroon">inline</p><p class="x" style="color: maroon">important beats inline</p>
+</body>
+</html>

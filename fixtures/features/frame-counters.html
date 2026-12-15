@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>body { font-family: Helvetica; font-size: 10pt; }</style>
+</head>
+<body>
+<style>body { counter-reset: h; } h3 { counter-increment: h; counter-reset: s; } h3::before { content: counter(h) ". "; } h4 { counter-increment: s; } h4::before { content: counter(h) "." counter(s, lower-roman) " "; } ol.n { counter-reset: item; list-style: none; } ol.n li { counter-increment: item; } ol.n li::before { content: counters(item, ".") " "; }</style><h3>One</h3><h4>a</h4><h4>b</h4><h3>Two</h3><h4>c</h4><ol class="n"><li>x<ol class="n"><li>y</li><li>z</li></ol></li><li>w</li></ol>
+</body>
+</html>

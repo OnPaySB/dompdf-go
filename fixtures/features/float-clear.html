@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>body { font-family: Helvetica; font-size: 10pt; }</style>
+</head>
+<body>
+<style>.f { float: left; width: 60px; height: 40px; background: #ccf; margin: 2px; }</style><div class="f">1</div><div class="f" style="height: 70px">2</div><div class="f">3</div><p style="clear: left">cleared left</p><div class="f">4</div><div class="f" style="float: right">5</div><p style="clear: both">cleared both</p><div style="overflow: hidden; border: 1px solid"><div class="f">in BFC</div>contains floats</div><div class="f" style="width: 500px">wide float drops</div><div class="f" style="width: 500px">second wide</div>
+</body>
+</html>
