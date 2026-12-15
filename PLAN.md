@@ -224,14 +224,14 @@ Done when text width and height match PHP for every core font and for Arimo and 
 
 Note: `getFont`'s static cache is per document in Go instead of per PHP process, which cannot change any document's output. The legacy `dompdf_font_family_cache.php` importer is out of scope (it evaluates a PHP file).
 
-### M5. HTML loading (port of `Dompdf::loadHtml`, `processHtml`)
+### M5. HTML loading (port of `Dompdf::loadHtml`, `processHtml`) ✅ 2026-12-15
 
-- [ ] HTML5 parsing matching masterminds/html5 (tree shape, whitespace text nodes, entities, implied elements), and the HTML4 path through libxml when `enable_html5_parser` is off
-- [ ] Encoding detection (meta charset, `convert_entities`), BOM handling
-- [ ] Preprocessing that dompdf does: `<link rel=stylesheet>` and `<style>` collection, `<base href>`, `media` attributes, `<title>` and `<meta>` info, `dompdf` page-break helpers, removal of comments and scripts as dompdf does
-- [ ] XHTML and XML input path
+- [x] HTML5 parsing matching masterminds/html5 (tree shape, whitespace text nodes, entities, implied elements), and the HTML4 path through libxml when `enable_html5_parser` is off — 2026-12-15: `html` package: masterminds' DOMTreeBuilder + TreeBuildingRules over golang.org/x/net/html's tokenizer with masterminds' own attribute and character reference rules (`attrs.go`, `entity.go`, the reference name set generated from its `Entities.php`), then dompdf's normalising reparse of the serialization (libxml2 2.10.4's tree construction: `htmlAutoClose`, `htmlCheckImplied`, `htmlCheckParagraph`, misplaced tag discards, end tag priorities) and `loadDOM`'s text node removal. Note: `enable_html5_parser` is dead code in 3.1.6 — nothing reads it, so there is no separate HTML4 path; the `html4-parser` fixture runs the same pipeline
+- [x] Encoding detection (meta charset, `convert_entities`), BOM handling — 2026-12-15: `html/load.go` (`preprocess`): BOM marks, the given encoding, the three meta charset patterns with their quote backreferences (`meta.go`), the in-place UTF-8 rewrite and `<meta charset="UTF-8">` injection, and "auto" fallback detection as this build's `mb_detect_order` ([ASCII, UTF-8]) sees it. `convert_entities` does not exist in 3.1.6
+- [x] Preprocessing that dompdf does: `<link rel=stylesheet>` and `<style>` collection, `<base href>`, `media` attributes, `<title>` and `<meta>` info, `dompdf` page-break helpers, removal of comments and scripts as dompdf does — 2026-12-15: `html/process.go` (document-order stylesheet collection with href/media/type/rel and style content including comments, `BaseHref`, and the title/meta information `render()` reads). Notes: 3.1.6 does not remove comments or scripts from the DOM (comments are hidden at frame construction, scripts by the UA stylesheet) and has no page-break helpers; the media filtering and CSS loading land in M6, the tree building in M8
+- [x] XHTML and XML input path — 2026-12-15: `loadHtml` has no separate XML path in 3.1.6: XHTML input goes through the same HTML5 parse (self-closing tags, the XML declaration dropped, the doctype normalised to HTML5), as `fixtures/features/html-xhtml.html` shows
 
-Done when the DOM dumped by Go equals the DOM dumped by PHP for all fixtures.
+Done when the DOM dumped by Go equals the DOM dumped by PHP for all fixtures. (Checked 2026-12-15: `go run ./harness/cmd/domcheck` — 164/164 fixtures identical, including `fixtures/features/html-edge-tokens.html` for processing instructions, CDATA sections, bogus comments, no-semicolon entities, xmp/noscript content and valueless attributes.)
 
 ### M6. CSS parsing (port of `Css/Stylesheet.php` parsing)
 
