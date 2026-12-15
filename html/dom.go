@@ -154,6 +154,11 @@ func (d *Document) detach(parent, node int32) {
 	n.NextSibling = -1
 }
 
+// Detach removes a node from its parent without freeing it, as DOMNode::removeChild.
+func (d *Document) Detach(parent, node int32) {
+	d.detach(parent, node)
+}
+
 // Find returns the index of the first element with the given name, or -1.
 func (d *Document) Find(name string) int32 {
 	for i := range d.Nodes {

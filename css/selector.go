@@ -14,6 +14,11 @@ type Selector struct {
 	PseudoElements []string // before/after/first-line/first-letter, in order of appearance
 	Steps          []SelectorStep
 	Valid          bool // false where selectorToXpath returns null
+
+	// pseudoStepSpans are the byte ranges (offset, length) in Query of the
+	// generated-content steps ("/*[@before]" etc.) that selectorToXpath
+	// appends when firstPass is false; BaseQuery removes them.
+	pseudoStepSpans [][2]int
 }
 
 // SelectorStep is one compound selector with the combinator that joins it to the
@@ -104,7 +109,7 @@ func (s *Stylesheet) SelectorToXpath(selector string, firstPass bool) *Selector 
 				inFunc = true
 			}
 
-			tok += string(selector[i])
+			tok += selector[i : i+1]
 			i++
 
 			if !escape && inAttr && c == ']' {
@@ -287,6 +292,7 @@ func (s *Stylesheet) SelectorToXpath(selector string, firstPass bool) *Selector 
 				pos := strings.TrimLeft(tok, ":")
 				addPseudo(pos)
 				if !firstPass {
+					out.pseudoStepSpans = append(out.pseudoStepSpans, [2]int{len(query), len("/*[@" + pos + "]")})
 					query += "/*[@" + pos + "]"
 				}
 				cur().Tests = append(cur().Tests, SimpleTest{Kind: ':', Name: pos})
@@ -303,7 +309,9 @@ func (s *Stylesheet) SelectorToXpath(selector string, firstPass bool) *Selector 
 			}
 
 			attrDelimiters := "=]~|$^*"
-			tokLen := len(tok)
+			// The loops run to mb_strlen($tok): a character count used as a
+			// byte bound, so multibyte tokens are truncated, as in PHP.
+			tokLen := mbStrlen(tok)
 			j := 0
 
 			attr := ""
@@ -314,7 +322,7 @@ func (s *Stylesheet) SelectorToXpath(selector string, firstPass bool) *Selector 
 				if byteIn(tok[j], attrDelimiters) {
 					break
 				}
-				attr += string(tok[j])
+				attr += tok[j : j+1]
 				j++
 			}
 
@@ -323,7 +331,8 @@ func (s *Stylesheet) SelectorToXpath(selector string, firstPass bool) *Selector 
 				return nil
 			}
 
-			if j >= tokLen {
+			// isset($tok[$j]) bounds by bytes, not characters.
+			if j >= len(tok) {
 				// Selector invalid: Missing ] or operator
 				return nil
 			}
@@ -331,13 +340,13 @@ func (s *Stylesheet) SelectorToXpath(selector string, firstPass bool) *Selector 
 			switch tok[j] {
 
 			case '~', '|', '^', '$', '*':
-				op += string(tok[j])
+				op += tok[j : j+1]
 				j++
-				if j >= tokLen || tok[j] != '=' {
+				if j >= len(tok) || tok[j] != '=' {
 					// Selector invalid: Incomplete attribute operator
 					return nil
 				}
-				op += string(tok[j])
+				op += tok[j : j+1]
 
 			case '=':
 				op = "="
@@ -350,12 +359,12 @@ func (s *Stylesheet) SelectorToXpath(selector string, firstPass bool) *Selector 
 					if tok[j] == ']' {
 						break
 					}
-					value += string(tok[j])
+					value += tok[j : j+1]
 					j++
 				}
 			}
 
-			if j >= tokLen {
+			if j >= len(tok) {
 				// Selector invalid: Missing ]
 				return nil
 			}

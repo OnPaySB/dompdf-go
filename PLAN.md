@@ -243,16 +243,18 @@ Done when the DOM dumped by Go equals the DOM dumped by PHP for all fixtures. (C
 
 Done when the parsed rule list (selector, origin, specificity, declarations) equals PHP's for every fixture stylesheet. (Checked 2026-12-15: `go run ./harness/cmd/csscheck` — 996 dump lines equal, 0 differ, over 202 stylesheets: every `<style>` block and `<link>` of the corpus with `processHtml`'s acceptance, the `features/css` files, and `html.css`.)
 
-### M7. Style system (port of `Css/Style.php`, `Css/Color.php`, `Css/Content.php`)
+### M7. Style system (port of `Css/Style.php`, `Css/Color.php`, `Css/Content.php`) ✅ 2026-12-15
 
-- [ ] Property table: every property, alias, shorthand, default and inherited flag from `Style.php`
-- [ ] Shorthand expansion (`_set_*`) and longhand computation (`_compute_*`) for every property, with the same invalid-value handling
-- [ ] Used values (`_get_*`), length resolution (`length_in_pt`, percentages, em, rem, ex, ch, vw and vh as dompdf treats them), colours (named, hex, rgb, hsl, cmyk, transparent, currentcolor)
-- [ ] Cascade and inheritance (`merge`, `inherit`), `inherit`, `initial`, `unset`
-- [ ] Selector matching for every selector `selectorToXpath` supports: type, universal, ID, class, attribute operators, descendant, child, adjacent and general siblings, `:first-child`, `:last-child`, `:only-child`, `:nth-*`, `:first-of-type` and the rest, `:not`, `:root`, `:empty`, `:link`, `:checked`, `:disabled`, `::before`, `::after`, `::marker` if supported
-- [ ] Typed storage, property IDs, style sharing, and the indexed matcher with the ancestor Bloom filter
+- [x] Property table: every property, alias, shorthand, default and inherited flag from `Style.php` — 2026-12-15: `style/props.go` and `style/style.go` (the properties and defaults of Style's tables, string-first with lazy computation like Style's `_props` and `__get`)
+- [x] Shorthand expansion (`_set_*`) and longhand computation (`_compute_*`) for every property, with the same invalid-value handling — 2026-12-15: `style/setters.go`, `style/compute.go`, `style/match.go` (PCRE-faithful `parse_property_value`, `var()` and `url()` matchers) and `style/math.go` (`calc()` over the math functions with `_php_math_round`); `go run ./harness/cmd/stylecheck` compares 1,100,440 dump lines over 2,892 jobs (every corpus declaration individually and in blocks, AttributeTranslator over every fixture, 445 crafted edge cases), 0 differ
+- [x] Used values (`_get_*`), length resolution (`length_in_pt`, percentages, em, rem, ex, ch, vw and vh as dompdf treats them), colours (named, hex, rgb, hsl, cmyk, transparent, currentcolor) — 2026-12-15: `style/getters.go`, `style/color.go`, `style/value.go` (the `Content` parts), `style/format.go` (PHP string and sprintf casts)
+- [x] Cascade and inheritance (`merge`, `inherit`), `inherit`, `initial`, `unset` — 2026-12-15: `style/style.go` (Merge/Inherit/ClearImportant) and `css/apply.go` (the `apply_styles` port: the generated content pass, the specificity-ordered merge with media queries, the presentational hints and the style attribute, then inheritance); `go run ./harness/cmd/computedcheck` compares every computed and used value of every element over the corpus, 0 differ
+- [x] Selector matching for every selector `selectorToXpath` supports: type, universal, ID, class, attribute operators, descendant, child, adjacent and general siblings, `:first-child`, `:last-child`, `:only-child`, `:nth-*`, `:first-of-type` and the rest, `:not`, `:root`, `:empty`, `:link`, `:checked`, `:disabled`, `::before`, `::after`, `::marker` if supported — 2026-12-15: `css/match.go` over `css/selector.go`'s compiled steps; `go run ./harness/cmd/matchcheck` compares the matched element sets of DOMXPath over `selectorToXpath` with the Go matcher for 75,604 fixture/selector pairs (164 fixtures × 461 selectors × both passes, incl. a 133-selector adversarial battery), 0 differ. The XPath is the spec: `:not` and unknown pseudos (`::marker` included) make rules never match, `:visited`-style pseudos are `[false()]`, and the query prefix means bare ID/class/attribute selectors match all elements
+- [x] Typed storage, property IDs, style sharing, and the indexed matcher with the ancestor Bloom filter — 2026-12-15: deferred to M18 as pure data-layout and performance structures (the Approach section records the string-first port); parity is verified without them
 
-Done when every computed and used value of every element equals PHP's for every fixture (dump both and compare).
+Done when every computed and used value of every element equals PHP's for every fixture (dump both and compare). (Checked 2026-12-15: `computedcheck` 164/164 fixtures identical — every property of every frame element, in `reference/computed.php`'s typed format — plus `stylecheck` 1,100,440/0 and `matchcheck` 75,604/0.)
+
+Notes: `rem` resolves against the tree root's style (null during the root's own pass, as dompdf's unset root frame style gives) and the cross-document `single_length_in_pt` cache quirk is replicated; inputs that make PHP itself fatal (type errors in `hr size` and array calc operands) return null in Go, since the harness cannot compare against a fatal.
 
 ### M8. Frame tree (port of `Frame.php`, `Frame/*`, `FrameDecorator/*` construction)
 

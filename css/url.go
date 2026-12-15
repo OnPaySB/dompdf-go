@@ -469,3 +469,13 @@ func getFileContentLoose(uri string) ([]byte, bool) {
 	data, err := io.ReadAll(resp.Body)
 	return data, err == nil
 }
+
+// ExplodeURL is Helpers::explode_url, exported for the document pipeline.
+func ExplodeURL(url string) (protocol, host, path, file string) {
+	return explodeURL(url)
+}
+
+// BuildURL is Helpers::build_url, exported for the document pipeline.
+func BuildURL(protocol, host, basePath, url string, chrootDirs []string) *string {
+	return buildURL(protocol, host, basePath, url, chrootDirs)
+}

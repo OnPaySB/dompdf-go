@@ -226,17 +226,13 @@ func (s *Stylesheet) LoadCSSFile(file string, origin Origin) {
 	s.ParseCSS(css, nil)
 }
 
-// DefaultStylesheet is Stylesheet::getDefaultStylesheet: the resolved URL of the
-// built-in UA stylesheet html.css (load_css_file skips its protocol checks).
+// DefaultStylesheet is Stylesheet::getDefaultStylesheet: the UA stylesheet path under the root
+// directory (load_css_file skips its protocol checks).
 func (s *Stylesheet) DefaultStylesheet() string {
 	if s.cfg.RootDir == "" {
 		return ""
 	}
-	p := buildURL("file://", "", s.cfg.RootDir, s.cfg.RootDir+DefaultStylesheetPath, s.cfg.Chroot)
-	if p == nil {
-		return ""
-	}
-	return *p
+	return s.cfg.RootDir + DefaultStylesheetPath
 }
 
 // DefaultStylesheetPath is Stylesheet::DEFAULT_STYLESHEET.
