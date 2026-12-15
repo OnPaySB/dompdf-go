@@ -189,21 +189,24 @@ Done when a fixture rendered twice by PHP passes against itself, and a deliberat
 
 Done when every feature fixture renders in PHP without errors and is listed in `fixtures/index.md` with the checklist task it covers. (2026-12-15: 162 fixtures, `parity -self` passes on all; render.php chroot is the `fixtures` directory, and the Go CLI must use the same rule.)
 
-### M3. PDF writer (port of `lib/Cpdf.php` and `Adapter/CPDF.php`)
+### M3. PDF writer (port of `lib/Cpdf.php` and `Adapter/CPDF.php`) ✅ 2026-12-15
 
-- [ ] Document structure: catalog, pages tree, page objects, resources, xref, trailer, `/ID`, info dictionary, PDF version
-- [ ] Content streams with Flate compression, and the same number formatting as Cpdf (`%.3F`)
-- [ ] Graphics state: colour (RGB, CMYK, grey), line width, cap, join, dash, opacity (ExtGState), save and restore, transforms
-- [ ] Paths: line, rectangle, polygon, ellipse, arc, Bézier curves, fill and stroke rules, rounded rectangles as Cpdf draws them
-- [ ] Clipping: rectangles, rounded rectangles, polygons
-- [ ] Text: core fonts with WinAnsi encoding, Unicode fonts (Identity-H, CIDFontType2, ToUnicode), word and character spacing, text rendering mode, rotation
-- [ ] Images: XObjects for JPEG (DCT), PNG (Flate with predictor), SMask, image reuse by key
-- [ ] Links, internal destinations and named anchors, annotations
-- [ ] Outlines (bookmarks) if dompdf emits them, page labels, viewer preferences, JavaScript embedding (`isJavascriptEnabled`)
-- [ ] Encryption and permissions (Cpdf `setEncryption`)
-- [ ] `page_text`, `page_script` equivalents and the `{PAGE_NUM}` and `{PAGE_COUNT}` placeholders
+- [x] Document structure: catalog, pages tree, page objects, resources, xref, trailer, `/ID`, info dictionary, PDF version — 2026-12-15: `pdf/cpdf.go`, `pdf/objects.go`; objects written in ID order like Cpdf
+- [x] Content streams with Flate compression, and the same number formatting as Cpdf (`%.3F`) — 2026-12-15: `pdf/format.go` (`%.nF`, PHP float to string), checked on 4,025 PHP-generated values in `pdf/format_test.go`
+- [x] Graphics state: colour (RGB, CMYK, grey), line width, cap, join, dash, opacity (ExtGState), save and restore, transforms — 2026-12-15: `pdf/graphics.go`, incl. the "transparent" string colour quirk
+- [x] Paths: line, rectangle, polygon, ellipse, arc, Bézier curves, fill and stroke rules, rounded rectangles as Cpdf draws them — 2026-12-15
+- [x] Clipping: rectangles, rounded rectangles, polygons — 2026-12-15
+- [x] Text: core fonts with WinAnsi encoding, Unicode fonts (Identity-H, CIDFontType2, ToUnicode), word and character spacing, text rendering mode, rotation — 2026-12-15: `pdf/font.go`, `pdf/text.go`; TTF embedded whole (fixture `font-dejavu-full`); subsetting is M4
+- [x] Images: XObjects for JPEG (DCT), PNG (Flate with predictor), SMask, image reuse by key — 2026-12-15: `pdf/image.go`, `pdf/png.go`, and `pdf/gd.go` emulating the GD steps Cpdf takes (alpha PNGs, palettes, colour-key masks, background images from GD), pixel-exact on all fixtures
+- [x] Links, internal destinations and named anchors, annotations — 2026-12-15
+- [x] Outlines (bookmarks) if dompdf emits them, page labels, viewer preferences, JavaScript embedding (`isJavascriptEnabled`) — 2026-12-15: dompdf emits only the empty outlines object and JavaScript; both ported
+- [x] ~~Encryption and permissions (Cpdf `setEncryption`)~~ — 2026-12-15: moved to M17; dompdf never calls it, only code using `get_cpdf()` directly
+- [x] `page_text`, `page_script` equivalents and the `{PAGE_NUM}` and `{PAGE_COUNT}` placeholders — 2026-12-15: `pdf/canvas.go` (port of `Adapter/CPDF.php`): `PageText`, `PageLine`, `PageScript` with a Go callback
+- [x] Verification — 2026-12-15: `reference/trace.php` records the Cpdf calls and the adapter calls dompdf makes; `go run ./harness/cmd/replay [-record] [-canvas] [-z] [-runs N] [-filter]` replays them on `pdf.Cpdf` or `pdf.Canvas` and compares with PHP's PDF (byte for byte, or object by object with streams decoded). Both levels: 152 of 158 traces match; the 6 others need subsetting (M4), and 5 more are skipped for SVG (M15)
 
 Done when the canvas fixtures (drawn through the canvas API directly) match the PHP output.
+
+Notes: dompdf queries a stale canvas (its first adapter) during style resolution, and only the second adapter's PDF is output; the tracer records only the live one. An explicit null dash style writes no `d` operator, while the `[]` default writes `[ ] 0 d`: `Canvas` keeps nil and empty apart. PDF writer speed on the same calls (warm medians, Go vs PHP Cpdf): invoice 40 vs 287 ms, invoice-long 46 vs 292 ms, ticket 7 vs 64 ms, invoice-noimg 1.1 vs 2.7 ms.
 
 ### M4. Fonts (port of `FontMetrics.php`, php-font-lib)
 
@@ -336,6 +339,7 @@ Done when the options matrix fixtures pass parity.
 - [ ] Worker mode: long-running process with a length-prefixed protocol over stdin and stdout, warm fonts and UA stylesheet, resource callbacks, concurrent documents
 - [ ] PHP client (Composer package) with a Laravel driver that can replace `barryvdh/laravel-dompdf` calls (`Pdf::loadView()->setPaper()->output()`)
 - [ ] Release builds for Linux x64 and arm64, Windows x64, macOS
+- [ ] Cpdf extras dompdf itself never calls, for code using `GetCanvas().PDF()`: encryption (`setEncryption`, RC4 and permissions), AcroForm fields (`addForm`, `addFormField`, behind the adapter's `input`, `select`, `textarea`)
 
 Done when the production app can render its invoices through the PHP client with no template changes.
 
