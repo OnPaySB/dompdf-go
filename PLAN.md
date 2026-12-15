@@ -310,20 +310,22 @@ Notes: the layout harness now dumps the whole frame tree at every page's render 
 
 ### M13. Rendering (port of `Renderer/*`)
 
-- [ ] Backgrounds: colour, image, repeat, position, size, attachment, as `Renderer/AbstractRenderer::_background_image`
-- [ ] Borders of every style (solid, dashed, dotted, double, groove, ridge, inset, outset), `border-radius`, outlines
-- [ ] Text drawing, `text-decoration` (underline, overline, line-through), colour, opacity
-- [ ] `transform` and `transform-origin`, `opacity`
-- [ ] Images, links (`<a href>`, internal anchors), list markers
-- [ ] Form controls as dompdf renders them, `<hr>`, `<img>` alt text for broken images
-- [ ] `Renderer::render()` traversal: z-index stacking order (from M10), `overflow: hidden` clipping with `clipping_rectangle`/`clipping_roundrectangle`, `visibility: hidden|collapse` (from M10), `begin_frame`/`end_frame` callbacks
+- [x] Backgrounds: colour, image, repeat, position, size, attachment, as `Renderer/AbstractRenderer::_background_image` — 2026-12-16: `render/background.go` (geometry, repeat folding, the temp-file and Cpdf cache keys) and `pdf/background.go` (the GD work: `imagecopy` tiling, transparent fill, PHP 8.3's bundled `gdImageCopyResampled` with its +0.5 rounding, `imagepng` with saved alpha). PNG tiles are pixel-identical to PHP's in every fixture; JPEG sources decode through Go's `image/jpeg` (up to 64 levels off libjpeg's fancy upsampling) and BMP sources aren't decoded yet, both moved to M14's conversion task
+- [x] Borders of every style (solid, dashed, dotted, double, groove, ridge, inset, outset), `border-radius`, outlines — 2026-12-16: `render/abstract.go` (`_render_border` with the all-solid rectangle shortcut compared by PHP `===`, `_border_line` corner clipping and arcs, `dashPattern`, `_tint`/`_shade`, `_render_outline`) and `TableCell::_render_collapsed_border` over a read view of the cellmap (`layout/export.go`)
+- [x] Text drawing, `text-decoration` (underline, overline, line-through), colour, opacity — 2026-12-16: `Renderer\Text` with the underline metrics read from the Cpdf font, decorations from every ancestor root first
+- [x] `transform` and `transform-origin`, `opacity` — 2026-12-16: transforms in the traversal (save, one canvas call per function around the origin, restore); opacity through `Frame::get_opacity` relative to the parent
+- [x] Images, links (`<a href>`, internal anchors), list markers — 2026-12-16: `Renderer\Image` (round-rectangle clipping), `addNamedDest`/`addHyperlink` (`Helpers::build_url`), `Renderer\ListBullet` (disc, circle, square, images, counters via `make_counter`; `frame.Dec2Roman` now reverses digits as PHP does, `frame.Dec2Base26` added)
+- [x] Form controls as dompdf renders them, `<hr>`, `<img>` alt text for broken images — 2026-12-16: dompdf draws controls and `<hr>` as ordinary blocks (`render-form-controls`, `render-hr-broken-image` match); alt text replaces the broken image
+- [x] `Renderer::render()` traversal: z-index stacking order (from M10), `overflow: hidden` clipping with `clipping_rectangle`/`clipping_roundrectangle`, `visibility: hidden|collapse` (from M10), `begin_frame`/`end_frame` callbacks — 2026-12-16: `render/renderer.go`, with `<script type="text/javascript">` embedded when `isJavascriptEnabled` (the PHP evaluator is out of scope), the debug layout boxes, and `render.Options.BeginFrame`/`EndFrame`; `Page::next_page`'s `new_page` is `layout.Context.OnNewPage`
 
-Done when every rendering fixture passes parity.
+Done when every rendering fixture passes parity. (Checked 2026-12-16: `go run ./harness/cmd/layoutcheck -render` — 163/165 fixtures draw the same canvas calls as PHP's traces, with image pixels hashed; the 2 left are decoder work in M14: `dompdf/OutputTest/image/background-invalid` (BMP background) and `features/render-backgrounds` (JPEG background pixels).)
+
+Notes: `layoutcheck -render` renders every page through `render` into a recording canvas and compares the drawing calls, normalised (numbers to 6 decimals, font basenames, colours as components and alpha, image pixels as a hash of the decoded RGBA), with the `canvas` list of `harness/out/trace/<fixture>/trace.json`; queries, `add_info` and page scripts are left out. Traces for `features/html-edge-tokens` and `onpay/invoice-10pages` were recorded with `replay -record -filter`.
 
 ### M14. Images (port of `Image/Cache.php`, `FrameDecorator/Image`, Cpdf image functions)
 
 - [ ] Resolving: local paths with chroot checks, data URIs, remote URLs when enabled, allowed protocols and hosts, `artifactPathValidation`
-- [ ] JPEG passthrough, PNG (greyscale, RGB, palette, alpha, tRNS, interlaced, 16-bit) with the same embedded result as Cpdf, GIF, BMP and WebP conversion as dompdf does
+- [ ] JPEG passthrough, PNG (greyscale, RGB, palette, alpha, tRNS, interlaced, 16-bit) with the same embedded result as Cpdf, GIF, BMP and WebP conversion as dompdf does, and GD's decoding for backgrounds: `Helpers::imagecreatefrombmp` (`background-invalid`) and libjpeg's JPEG decoding (fancy upsampling, `islow` IDCT; `render-backgrounds`' JPEG tile), in `pdf.BackgroundTile`
 - [ ] Image sizing (intrinsic size, DPI, width and height attributes, `max-width`), broken image placeholder
 - [ ] Per-document image cache and reuse
 

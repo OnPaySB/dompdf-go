@@ -8,6 +8,8 @@
 // The document is an arena of nodes: children, parent and siblings are int32 indexes.
 package html
 
+import "strings"
+
 // NodeType is the kind of a DOM node, as PHP's DOM node types used in the dump.
 type NodeType int32
 
@@ -167,4 +169,29 @@ func (d *Document) Find(name string) int32 {
 		}
 	}
 	return -1
+}
+
+// TextContent is DOMNode::$nodeValue for an element (its textContent): the
+// text of its descendant text and CDATA nodes, in document order. For a text
+// node it is the node's data.
+func (d *Document) TextContent(node int32) string {
+	n := &d.Nodes[node]
+	if n.Type == TextNode || n.Type == CDataNode {
+		return n.Data
+	}
+	var b strings.Builder
+	var walk func(int32)
+	walk = func(p int32) {
+		for ch := d.Nodes[p].FirstChild; ch >= 0; ch = d.Nodes[ch].NextSibling {
+			c := &d.Nodes[ch]
+			switch c.Type {
+			case TextNode, CDataNode:
+				b.WriteString(c.Data)
+			case ElementNode:
+				walk(ch)
+			}
+		}
+	}
+	walk(node)
+	return b.String()
 }

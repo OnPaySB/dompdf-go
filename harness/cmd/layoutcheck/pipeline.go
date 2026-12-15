@@ -244,6 +244,9 @@ func goDump(fixture string) string {
 	r.SetPageStyles(pageStyles)
 	w, h := paper[2], paper[3]
 	tree.Frames[tree.Root].SetContainingBlock(nil, nil, &w, &h)
+	if renderMode {
+		return goRender(r, canvas, fm, protocol, host, basePath, opts.Raw)
+	}
 	var out strings.Builder
 	pageNum := 0
 	r.OnRender = func(page int32) bool {

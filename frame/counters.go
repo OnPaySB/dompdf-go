@@ -126,7 +126,11 @@ func Dec2Roman(num int) string {
 	}
 
 	// PHP reverses the string of the number and switches on its length
-	digits := strconv.Itoa(num)
+	fwd := strconv.Itoa(num)
+	digits := make([]byte, len(fwd))
+	for i := range fwd {
+		digits[i] = fwd[len(fwd)-1-i]
+	}
 	ret := ""
 	switch len(digits) {
 	case 4:
@@ -142,5 +146,19 @@ func Dec2Roman(num int) string {
 		ret += ones[digits[0]-'0']
 	}
 
+	return ret
+}
+
+// Dec2Base26 is Helpers::dec2base26: 1 is "a", 26 "z", 27 "aa".
+func Dec2Base26(num int) string {
+	if num <= 0 {
+		return strconv.Itoa(num)
+	}
+	ret := ""
+	for num > 0 {
+		remainder := (num - 1) % 26
+		ret = string(rune(97+remainder)) + ret
+		num = (num - 1) / 26
+	}
 	return ret
 }

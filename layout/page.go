@@ -19,6 +19,9 @@ func (c *Context) isFull() bool { return c.pageFull }
 // nextPage is Page::next_page (the renderer's new_page is a canvas call).
 func (c *Context) nextPage() {
 	c.floatingFrames = nil
+	if c.OnNewPage != nil {
+		c.OnNewPage()
+	}
 	c.pageFull = false
 }
 

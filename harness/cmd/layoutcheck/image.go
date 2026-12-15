@@ -48,28 +48,8 @@ func resolveImage(url, protocol, host, basePath string) frame.ImageInfo {
 		return brokenInfo("Unable to parse image URL")
 	}
 
-	var data []byte
-	var err error
-	switch {
-	case strings.HasPrefix(strings.ToLower(*full), "data:"):
-		data, _ = decodeDataURI(*full)
-	case strings.HasPrefix(strings.ToLower(*full), "file://"):
-		path := (*full)[7:]
-		if len(path) >= 3 && path[0] == '/' && isAlpha(path[1]) && path[2] == ':' {
-			path = path[1:]
-		}
-		data, err = os.ReadFile(filepath.FromSlash(path))
-	default:
-		resp, httpErr := http.Get(*full)
-		if httpErr == nil {
-			defer resp.Body.Close()
-			buf := new(bytes.Buffer)
-			buf.ReadFrom(resp.Body)
-			data = buf.Bytes()
-		}
-		err = httpErr
-	}
-	if err != nil || len(data) == 0 {
+	data := readImageURL(*full)
+	if len(data) == 0 {
 		return brokenInfo("Image not found")
 	}
 
@@ -255,4 +235,34 @@ func hexDigit(c byte) (byte, bool) {
 
 func isAlpha(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// readImageURL reads a resolved image URL: a file:// path, a data URI or a
+// remote URL (nil when it can't be read).
+func readImageURL(full string) []byte {
+	var data []byte
+	var err error
+	switch {
+	case strings.HasPrefix(strings.ToLower(full), "data:"):
+		data, _ = decodeDataURI(full)
+	case strings.HasPrefix(strings.ToLower(full), "file://"):
+		path := (full)[7:]
+		if len(path) >= 3 && path[0] == '/' && isAlpha(path[1]) && path[2] == ':' {
+			path = path[1:]
+		}
+		data, err = os.ReadFile(filepath.FromSlash(path))
+	default:
+		resp, httpErr := http.Get(full)
+		if httpErr == nil {
+			defer resp.Body.Close()
+			buf := new(bytes.Buffer)
+			buf.ReadFrom(resp.Body)
+			data = buf.Bytes()
+		}
+		err = httpErr
+	}
+	if err != nil {
+		return nil
+	}
+	return data
 }

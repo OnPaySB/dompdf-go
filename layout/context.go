@@ -64,6 +64,9 @@ type Context struct {
 	// there (the parity harness dumps at this point).
 	OnRender func(pageFrame int32) bool
 
+	// OnNewPage is the renderer's new_page (Page::next_page advances the canvas)
+	OnNewPage func()
+
 	// The per-frame state, indexed by frame index.
 	states []frameState
 

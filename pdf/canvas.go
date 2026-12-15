@@ -294,6 +294,12 @@ func (c *Canvas) Text(x, y float64, text, font string, size float64, col CanvasC
 
 func (c *Canvas) Javascript(code string) { c.pdf.AddJavascript(code) }
 
+// CpdfAddImagePng is get_cpdf()->addImagePng($gd, $key, $x, $y, $w, $h) with PDF coordinates, as
+// AbstractRenderer::_background_image draws GD backgrounds.
+func (c *Canvas) CpdfAddImagePng(png []byte, key string, x, y, w, h float64) {
+	c.pdf.AddImagePng(png, key, x, y, w, h, false, false)
+}
+
 // AddNamedDest adds a named destination on the current page.
 func (c *Canvas) AddNamedDest(name string) { c.pdf.AddDestination(name, "Fit", 0, 0, 0) }
 

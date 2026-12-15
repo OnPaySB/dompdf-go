@@ -21,6 +21,10 @@ type gdImage struct {
 	alpha       [256]int
 	colorsTotal int
 	transparent int
+
+	// imagealphablending and imagesavealpha (truecolor images built by the renderers)
+	alphaBlending bool
+	saveAlpha     bool
 }
 
 func gdTrueColorAlpha(r, g, b, a int) int32 { return int32(a<<24 | r<<16 | g<<8 | b) }

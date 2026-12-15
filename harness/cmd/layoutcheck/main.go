@@ -5,6 +5,7 @@
 //
 //	go run ./harness/cmd/layoutcheck [-filter]
 //	go run ./harness/cmd/layoutcheck -dump <fixture>   (one dump, child mode)
+//	go run ./harness/cmd/layoutcheck -render [filter]  (canvas calls against the PHP traces, M13)
 //
 // Each fixture runs in its own process on the Go side (and PHP runs one
 // process per fixture anyway), because Style's defaults are initialised once
@@ -40,6 +41,12 @@ func main() {
 	chroot, _ = filepath.EvalSymlinks(chroot)
 	fontDir, _ = filepath.EvalSymlinks(fontDir)
 
+	// -render: compare the renderers' canvas calls with the PHP traces
+	if len(os.Args) > 1 && os.Args[1] == "-render" {
+		renderMode = true
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+	}
+
 	// Child mode: dump one fixture
 	if len(os.Args) >= 3 && os.Args[1] == "-dump" {
 		os.Stdout.WriteString(goDump(os.Args[2]))
@@ -63,7 +70,12 @@ func main() {
 		path := filepath.Join(root, filepath.FromSlash(file))
 		// both sides start from the same font registration state
 		os.Remove(filepath.Join(fontDir, "installed-fonts.json"))
-		want := runPHP(path)
+		var want string
+		if renderMode {
+			want = phpRenderCalls(path)
+		} else {
+			want = runPHP(path)
+		}
 		os.Remove(filepath.Join(fontDir, "installed-fonts.json"))
 		got := runGo(path)
 		if want == got {
@@ -122,7 +134,11 @@ func runGo(fixture string) string {
 	if err != nil {
 		panic(err)
 	}
-	cmd := exec.Command(exe, "-dump", fixture)
+	args := []string{"-dump", fixture}
+	if renderMode {
+		args = append([]string{"-render"}, args...)
+	}
+	cmd := exec.Command(exe, args...)
 	cmd.Stderr = os.Stderr
 	cmd.Env = append(os.Environ(), "DOMPDF_GO_LAYOUTCHECK_CHILD=1")
 	out, err := cmd.Output()
