@@ -1,0 +1,40 @@
+/* Edge cases of the Stylesheet.php parser: declaration splitting, !important,
+   escapes, blobs and url() quoting. */
+p { color: red /* comment */ ; }
+.a { /* only a comment */ }
+.b { margin: 1px;;padding: 2px }
+.c { content: "a;b"; color: purple }
+.d { content: (a;b); color: pink }
+.e { width: calc(1px + 2px); color: brown }
+.f { color: olive !important; color: teal }
+.g { color: silver !important }
+.h { color: gray !important; color: gold }
+.i { content: important; }
+.j { color: crimson!important }
+.k { color\:x: dodgerblue }
+.l { background-image: url("data:image/gif;base64,R0lGOD"); color: navy }
+.m { background-image: url(data:image/gif;base64,R0lGODlh); color: teal }
+.n { background-image: url('data:image/gif;base64,R0lGOD'); color: maroon }
+.o { background-image: url(data:image/gif;base64,R0lGOD); background-image: url(data:image/gif;base64,R0lGOD); }
+.p { src: url(a\)b.ttf); color: black }
+.q { font-family: "a\"b", 'c\'d'; }
+.r { color: /*c1*/ red /*c2*/ }
+.s { --custom: x; Color: RED; COLOR: blue }
+.t { color: }
+.u { :novalue }
+.v { color: lime;
+     background: white }
+.w { color: red;"a;b": x; d: 4 }
+@page foo { margin: 1cm }
+@page :odd { margin-right: 2cm }
+@media print and (min-width: 10px), screen or (orientation: portrait) {
+  .in-media { color: red }
+  @media screen { .nested { color: blue } }
+}
+@media only screen { .only { color: red } }
+@media not print { .notprint { color: red } }
+@media (min-width) { .bare-feature { color: red } }
+@media bogus-query { .bogus { color: red } }
+@unknown; .after-unknown { color: red }
+@import url("imported.css") garbage-query-loads-anyway;
+.y { color: green /* unterminated comment

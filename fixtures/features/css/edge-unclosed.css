@@ -1,0 +1,4 @@
+/* Unclosed blocks: the whole sheet is dropped, as preg_match_all exhausts PCRE's
+   backtrack limit (or finds no match) and _parse_css warns and returns. */
+.ok { color: red }
+@media print { p { color: red }

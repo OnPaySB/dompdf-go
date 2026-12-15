@@ -1,0 +1,7 @@
+/* Comment removal quirks: lazy comments swallow up to the next star-slash. */
+.a { color: red }
+.b { color: blue /* swallow
+.c { color: green }
+.d { color: black } */ .e { color: white }
+/*/ a comment from the slash-star to the next star-slash */
+.f { color: pink }
