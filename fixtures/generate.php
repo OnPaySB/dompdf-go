@@ -241,6 +241,7 @@ $f['page-breaks'] = ['M12 breaks', '<p>Before break</p><div style="page-break-af
 $f['page-orphans-widows'] = ['M12 breaks', '<style>p { orphans: 3; widows: 3; }</style><div style="height: 650px; background: #eee">spacer</div>' . $para(3)];
 $f['page-fixed-header-footer'] = ['M12 fixed', '<style>@page { margin: 3cm 1cm; } .h { position: fixed; top: -2cm; left: 0; right: 0; height: 1cm; border-bottom: 1px solid; } .f { position: fixed; bottom: -2cm; left: 0; right: 0; height: 1cm; text-align: center; } .f::after { content: "Page " counter(page) " of " counter(pages); }</style><div class="h">Header</div><div class="f"></div>' . $para(20)];
 $f['page-long-table'] = ['M12 breaks', '<table border="1" style="width: 100%; border-collapse: collapse"><thead><tr><th>#</th><th>Item</th><th>Qty</th></tr></thead><tbody>' . implode('', array_map(fn ($i) => "<tr><td>$i</td><td>Item number $i with a description</td><td style=\"text-align: right\">" . ($i * 3) . '</td></tr>', range(1, 120))) . '</tbody></table>'];
+$f['page-long-table-nested'] = ['M12 breaks', '<style>table { border-collapse: collapse; } td { border: 1px solid #000; }</style><table><tbody>' . implode('', array_map(fn ($i) => $i % 15 === 0 ? "<tr><td>n</td><td><table><tr><td>in</td><td>$i</td></tr></table></td><td>x</td><td>y</td></tr>" : '<tr>' . implode('', array_map(fn ($j) => "<td>r$i c$j " . str_repeat('text ', ($i * 7 + $j) % 5) . '</td>', range(0, 3))) . '</tr>', range(0, 139))) . '</tbody></table>'];
 
 // M13 rendering
 $f['render-backgrounds'] = ['M13 backgrounds', '<style>div { height: 60px; border: 1px solid; margin: 3px; }</style>' . implode('', array_map(fn ($b) => "<div style=\"background: $b\"><small>$b</small></div>", ['#fcc', 'url(assets/tile.png)', 'url(assets/tile.png) repeat-x', 'url(assets/tile.png) repeat-y 50% 0', 'url(assets/tile.png) no-repeat center', 'url(assets/tile.png) no-repeat right 10px bottom 5px', 'url(assets/rgb8.png) no-repeat 0 0 / cover', 'url(assets/rgb8.png) no-repeat 0 0 / contain', 'url(assets/rgb8.png) 0 0 / 50px 20px', 'url(assets/rgba8.png) #ccf', 'url(assets/photo.jpg) fixed'])) . '<div style="background-color: #cfc; background-clip: content-box; padding: 10px">content-box clip</div>'];
@@ -292,6 +293,7 @@ $onpay = [
     'invoice-rgba' => 'user sale invoice with the logo converted to RGBA',
     'invoice-noimg' => 'user sale invoice without logo',
     'invoice-long' => 'user sale invoice with 60 product rows (4 pages)',
+    'invoice-10pages' => 'invoice-long with its product rows repeated to 200 (10 pages, derived in generate.php)',
     'invoice-manager' => 'manager sale invoice (`manager.admin.sales.invoice`)',
     'ticket' => 'participant ticket with QR code (`user.participant.ticket_pdf`)',
     'commission-invoice-affiliate' => 'affiliate commission invoice',
@@ -304,6 +306,21 @@ $onpay = [
     'courier-posmy-thermal' => 'Pos Malaysia airway bill, A6 thermal',
     'courier-dhlec' => 'DHL eCommerce 4×6 label (synthetic PNG label)',
 ];
+// invoice-10pages: invoice-long's 60 product rows cycled to 200, then its spacer row
+$long = file_get_contents(__DIR__ . '/onpay/invoice-long.html');
+$p = strpos($long, 'class="products"');
+$a = strpos($long, '<tbody>', $p) + strlen('<tbody>');
+$b = strpos($long, '</tbody>', $a);
+preg_match_all('#\s*<tr>.*?</tr>#s', substr($long, $a, $b - $a), $m);
+$products = array_slice($m[0], 0, 60);
+$rows = '';
+for ($i = 0; $i < 200; $i++) {
+    $rows .= $products[$i % 60];
+}
+$rows .= $m[0][60] . "\n            ";
+file_put_contents(__DIR__ . '/onpay/invoice-10pages.html', substr($long, 0, $a) . $rows . substr($long, $b));
+copy(__DIR__ . '/onpay/invoice-long.json', __DIR__ . '/onpay/invoice-10pages.json');
+
 foreach ($onpay as $n => $d) {
     $index .= "| `onpay/$n` | $d |\n";
 }

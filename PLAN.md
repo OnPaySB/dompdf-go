@@ -297,14 +297,16 @@ Done when the table fixtures and all OnPay templates pass parity for layout. (Ch
 
 Notes: `split` now dispatches on the decorator (`Table`, `TableRowGroup`, else `splitAbstract`), and `TableCell` counts as a Block decorator (line boxes, `Block::split`'s line clean-up). Two fixes outside the table code turned up: `Frame`'s box methods (`get_content_box`, `get_margin_width`, …) now pass a null reference size when the containing block is unset, so percentages resolve against the font size as in PHP (visible on unreflowed split-off tables); and layoutcheck's fixture options now accept a paper size given as an `[x1, y1, x2, y2]` array (`courier-dhlec` had silently fallen back to Letter).
 
-### M12. Pagination
+### M12. Pagination ✅ 2026-12-15
 
-- [ ] Page boxes from `@page`: size keywords and lengths, orientation, margins, `:first`, `:left`, `:right`
-- [ ] Breaks: `page-break-before`, `-after`, `-inside`, the `break-*` aliases, `orphans`, `widows`, forced and unforced breaks as `FrameDecorator/Page::check_page_break`
-- [ ] Fixed-position elements repeated on every page
-- [ ] Page counters: `counter(page)`, `counter(pages)`, and the placeholders replaced after layout as dompdf does
+- [x] Page boxes from `@page`: size keywords and lengths, orientation, margins, `:first`, `:left`, `:right` — 2026-12-15: `apply_page_style` per page (ported in M9) now checked on every page; `css-page-rules`, `courier-*` (A6, 4×6, landscape A4) pass
+- [x] Breaks: `page-break-before`, `-after`, `-inside`, the `break-*` aliases, `orphans`, `widows`, forced and unforced breaks as `FrameDecorator/Page::check_page_break` — 2026-12-15: `page-breaks`, `page-orphans-widows`, `OutputTest/page-break/` 14/14 pass on every page. The fix was `FrameDecorator\Block::reset` (a fresh first line box), which M9's `reset` lacked: frames moved to the next page kept their old line boxes and were placed after them
+- [x] Fixed-position elements repeated on every page — 2026-12-15: `page-fixed-header-footer` passes on every page (the deep copies prepended per page)
+- [x] Page counters: `counter(page)`, `counter(pages)`, and the placeholders replaced after layout as dompdf does — 2026-12-15: `counter(page)` follows the page counters; dompdf 3.1.6 has no placeholder for generated content, so `counter(pages)` is 0 ("Page 1 of 0") in PHP and Go alike. `{PAGE_NUM}`/`{PAGE_COUNT}` are replaced only in `page_text`/`page_script` (ported in M3's `pdf.Canvas.PageText`; `canvas-page-text` replays)
 
-Done when the multi-page fixtures pass parity, including a 10-page invoice.
+Done when the multi-page fixtures pass parity, including a 10-page invoice. (Checked 2026-12-15: `go run ./harness/cmd/layoutcheck` — 165/165 fixtures identical on every page, including `onpay/invoice-10pages`.)
+
+Notes: the layout harness now dumps the whole frame tree at every page's render point (`page N`) instead of stopping at the first, on both sides (`reference/layout.php`'s renderer stub, `layoutcheck`'s `OnRender`), and the Page reflower disposes of the previous page after rendering the next as PHP does (`Frame::dispose`, detaching the DOM node). `onpay/invoice-10pages` is derived in `fixtures/generate.php` from `invoice-long` (its 60 product rows cycled to 200, then its spacer row). Running `generate.php` deletes `features/html-edge-tokens.html` and drops the hand-added index rows for it and `features/css/edge-*` (they aren't in its list); restore them with git after a run.
 
 ### M13. Rendering (port of `Renderer/*`)
 

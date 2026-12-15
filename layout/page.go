@@ -81,6 +81,7 @@ func (c *Context) applyPageStyle(root int32, pageNumber int) {
 func (c *Context) pageReflow(root int32, _ BlockFrame) {
 	child := c.frame(root).FirstChild
 	var fixedChildren []int32
+	prevChild := int32(-1)
 	currentPage := 0
 
 	// Only if it's the first page, we save the nodes with a fixed position
@@ -134,9 +135,26 @@ func (c *Context) pageReflow(root int32, _ BlockFrame) {
 			c.nextPage()
 		}
 
-		// Wait to dispose of all frames on the previous page (M12)
+		// Wait to dispose of all frames on the previous page
+		// so callback will have access to them
+		if prevChild >= 0 {
+			c.dispose(prevChild)
+		}
+		prevChild = child
 		child = nextChild
 		currentPage++
+	}
+
+	if prevChild >= 0 {
+		c.dispose(prevChild)
+	}
+}
+
+// dispose is Frame::dispose(true): remove the frame and its subtree from the
+// tree.
+func (c *Context) dispose(f int32) {
+	if p := c.parentOf(f); p >= 0 {
+		c.Tree.RemoveChild(p, f, true)
 	}
 }
 

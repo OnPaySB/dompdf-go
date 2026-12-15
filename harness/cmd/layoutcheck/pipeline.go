@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/onpaysb/dompdf-go/css"
@@ -237,16 +238,23 @@ func goDump(fixture string) string {
 	tree.DecorateAll()
 
 	// The reflow: $root->set_containing_block(0, 0, canvas w, canvas h) and
-	// $root->reflow(); OnRender stands in at the render step and stops the
-	// driver there, as reference/layout.php's throwing renderer does.
+	// $root->reflow(); OnRender stands in at each page's render step and
+	// dumps the tree there, as reference/layout.php's renderer stub does.
 	r := layout.New(tree, fm)
 	r.SetPageStyles(pageStyles)
 	w, h := paper[2], paper[3]
 	tree.Frames[tree.Root].SetContainingBlock(nil, nil, &w, &h)
-	r.OnRender = func(page int32) bool { return false }
+	var out strings.Builder
+	pageNum := 0
+	r.OnRender = func(page int32) bool {
+		pageNum++
+		out.WriteString("page " + strconv.Itoa(pageNum) + "\n")
+		out.WriteString(r.Dump())
+		return true
+	}
 	r.Reflow()
 
-	return r.Dump()
+	return out.String()
 }
 
 // paperSize resolves a ["size", "orientation"] pair as Dompdf::getPaperSize.

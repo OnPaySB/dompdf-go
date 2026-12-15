@@ -112,32 +112,28 @@ foreach ($tree as $frame) {
 
 $root->set_containing_block(0, 0, $canvas->get_width(), $canvas->get_height());
 
-// The reflow driver renders each page; a throwing renderer dumps at that
-// point instead, before the page's frames are disposed.
-class ReflowDump extends Exception
-{
-    public $pageFrame;
-    public function __construct($frame)
+// The reflow driver renders each page; the renderer stub dumps the whole tree
+// at that point instead (after the page's reflow, before the previous page's
+// frames are disposed), and the reflow carries on with the next page.
+$root->set_renderer(new class($root) {
+    private $root;
+    private $page = 0;
+    public function __construct($root)
     {
-        parent::__construct("reflow done");
-        $this->pageFrame = $frame;
+        $this->root = $root;
     }
-}
-
-$root->set_renderer(new class {
     public function render($frame)
     {
-        throw new ReflowDump($frame);
+        $this->page++;
+        echo "page ", $this->page, "\n";
+        dump_all($this->root);
     }
     public function new_page()
     {
     }
 });
 
-try {
-    $root->reflow();
-} catch (ReflowDump $e) {
-}
+$root->reflow();
 
 // Dump ------------------------------------------------------------------
 
@@ -203,7 +199,10 @@ function dump_layout($frame, $path)
     }
 }
 
-echo "doc\n";
-dump_tree($root, 1);
-echo "layout\n";
-dump_layout($root, "0");
+function dump_all($root)
+{
+    echo "doc\n";
+    dump_tree($root, 1);
+    echo "layout\n";
+    dump_layout($root, "0");
+}

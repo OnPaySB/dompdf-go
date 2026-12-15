@@ -575,6 +575,15 @@ func (c *Context) reset(f int32) {
 	for _, ch := range c.childrenOf(f) {
 		c.reset(ch)
 	}
+
+	// Block::reset (TableCell inherits it): a fresh first line box
+	if isBlockDecorator(fr.Decorator) {
+		st := c.state(f)
+		st.blockInit = true
+		st.lineBoxes = []*LineBox{c.newLineBox(f, 0.0)}
+		st.cl = 0
+		st.dangling = nil
+	}
 }
 
 // resetGeneratedContent is AbstractFrameDecorator::reset_generated_content:
