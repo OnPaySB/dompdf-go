@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The Cpdf extras dompdf never calls (encryption and AcroForm) are checked
@@ -51,7 +52,8 @@ func runExtrasPHP(t *testing.T) (form, enc []byte, crypto cryptoVectors) {
 	out := t.TempDir()
 	fontAfm := filepath.Join(root, "reference", "vendor", "dompdf", "dompdf", "lib", "fonts", "Helvetica.afm")
 	script := filepath.Join(root, "reference", "extras.php")
-	cmd := exec.Command("php", script, out, fontAfm)
+	// the encrypted /CreationDate (D:Ymd) cannot be masked, so both sides date in UTC
+	cmd := exec.Command("php", "-d", "date.timezone=UTC", script, out, fontAfm)
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Skipf("php reference/extras.php unavailable: %v", err)
@@ -99,6 +101,9 @@ func buildFormDoc(t *testing.T) []byte {
 
 func buildEncDoc(t *testing.T) []byte {
 	t.Helper()
+	old := nowDate
+	nowDate = func() string { return time.Now().UTC().Format("20060102") }
+	defer func() { nowDate = old }()
 	c := New([4]float64{0, 0, 612, 792}, false, "", "")
 	c.FileIdentifier = extrasFileIdentifier
 	extrasFont(t, c)
