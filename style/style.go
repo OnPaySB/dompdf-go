@@ -51,9 +51,23 @@ type Config struct {
 
 	// Warnings collects $_dompdf_warnings messages when non-nil.
 	Warnings *[]string
+
+	// Silent suppresses SetProp's "is not a recognized CSS property" warnings:
+	// the stylesheet records those when the declaration is parsed (as PHP does
+	// in _parse_properties), so its apply-time re-parse stays quiet.
+	Silent bool
 }
 
 func (c *Config) warn(msg string) {
+	if c.Warnings != nil {
+		*c.Warnings = append(*c.Warnings, msg)
+	}
+}
+
+// Warn records a Helpers::record_warnings message on the config's sink, as
+// record_warnings appends to the global $_dompdf_warnings. Unlike the internal
+// warn it is not affected by Silent.
+func (c *Config) Warn(msg string) {
 	if c.Warnings != nil {
 		*c.Warnings = append(*c.Warnings, msg)
 	}
@@ -325,7 +339,9 @@ func (s *Style) SetProp(prop string, val Value, important, clearDependencies boo
 			prop = alias
 		}
 		if _, ok := defaultsVals[prop]; !ok {
-			s.cfg.warn("'" + prop + "' is not a recognized CSS property.")
+			if !s.cfg.Silent {
+				s.cfg.warn("'" + prop + "' is not a recognized CSS property.")
+			}
 			return
 		}
 	}

@@ -67,6 +67,10 @@ type Context struct {
 	// OnNewPage is the renderer's new_page (Page::next_page advances the canvas)
 	OnNewPage func()
 
+	// Warnings collects Helpers::record_warnings messages (the global
+	// $_dompdf_warnings) when non-nil.
+	Warnings *[]string
+
 	// The per-frame state, indexed by frame index.
 	states []frameState
 

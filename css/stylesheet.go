@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/hex"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -127,6 +128,9 @@ type Config struct {
 	// RegisterFont is FontMetrics::registerFont, called by _parse_font_face for
 	// each accepted source until one returns true. nil skips registration.
 	RegisterFont func(ff FontFace, src FontSource) bool
+	// Warnings collects Helpers::record_warnings messages (the global
+	// $_dompdf_warnings) when non-nil.
+	Warnings *[]string
 }
 
 // New creates a Stylesheet, like Stylesheet::__construct without the Dompdf
@@ -199,10 +203,12 @@ func (s *Stylesheet) LoadCSSFile(file string, origin Origin) {
 	if file != s.DefaultStylesheet() {
 		rules, ok := s.cfg.AllowedProtocols[protocol]
 		if !ok {
+			s.warn("Permission denied on " + file + ". The communication protocol is not supported.")
 			return
 		}
 		for _, rule := range rules {
-			if result, _ := rule(file); !result {
+			if result, message := rule(file); !result {
+				s.warn("Error loading " + file + ": " + message)
 				return
 			}
 		}
@@ -218,12 +224,38 @@ func (s *Stylesheet) LoadCSSFile(file string, origin Origin) {
 	} else {
 		data, ok := getFileContentLoose(file)
 		if !ok {
+			// Helpers::getFileContent records the file_get_contents failure
+			// through its error handler, then load_css_file records this one
+			s.warn(fileGetContentsWarning(file))
+			s.warn("Unable to load css file " + file)
 			return
 		}
 		css = string(data)
 		s.protocol, s.host, s.basePath, _ = explodeURL(file)
 	}
 	s.ParseCSS(css, nil)
+}
+
+// fileGetContentsWarning is the PHP warning Helpers::getFileContent's error
+// handler records when file_get_contents fails on a local path.
+func fileGetContentsWarning(file string) string {
+	reason := "No such file or directory"
+	if _, err := os.Stat(file); err == nil {
+		reason = "Permission denied"
+	}
+	return "file_get_contents(" + file + "): Failed to open stream: " + reason
+}
+
+// substrBytes is substr($s, $start, $len) for the non-negative offsets the
+// warnings use: a byte slice, shorter when the string ends first.
+func substrBytes(s string, start, length int) string {
+	if start >= len(s) {
+		return ""
+	}
+	if start+length > len(s) {
+		return s[start:]
+	}
+	return s[start : start+length]
 }
 
 // DefaultStylesheet is Stylesheet::getDefaultStylesheet: the UA stylesheet path under the root
@@ -250,6 +282,7 @@ func (s *Stylesheet) ParseCSS(str string, mediaQueries []MediaQueryGroup) {
 
 	segs, ok := matchSegments(css)
 	if !ok || len(segs) == 0 {
+		s.warn("Unable to parse CSS that starts with: " + substrBytes(str, 0, 100))
 		return
 	}
 
@@ -372,13 +405,16 @@ func (s *Stylesheet) parsePage(rule, body string) {
 	default:
 		return
 	}
-	s.pageRules = append(s.pageRules, PageRule{Key: key, Decls: ParseProperties(body)})
+	decls := ParseProperties(body)
+	s.warnUnknownProps(decls)
+	s.pageRules = append(s.pageRules, PageRule{Key: key, Decls: decls})
 }
 
 // parseFontFace is _parse_font_face: parse the descriptors, extract the truetype
 // sources and register them in order until one succeeds.
 func (s *Stylesheet) parseFontFace(body string) {
 	descriptors := ParseProperties(body)
+	s.warnUnknownProps(descriptors)
 	sources := s.extractFontSources(effectiveValue(descriptors, "src"))
 	ff := FontFace{Descriptors: descriptors, Sources: sources}
 	s.fontFaces = append(s.fontFaces, ff)
@@ -469,6 +505,7 @@ func (s *Stylesheet) parseImport(url, importMediaQuery string) {
 				}
 			default:
 				// unknown query: move to the next query list entry
+				s.warn("Unknown media query: " + featureName)
 				loads = false
 			}
 			if !loads {
@@ -673,10 +710,12 @@ func (s *Stylesheet) ResolveURL(val string, resolveBlobs bool) string {
 		rules, exists := s.cfg.AllowedProtocols[proto]
 		path := *resolved
 		if !exists {
+			s.warn("Permission denied on " + path + ". The communication protocol is not supported.")
 			path = ""
 		}
 		for _, rule := range rules {
-			if result, _ := rule(path); result != true {
+			if result, message := rule(path); result != true {
+				s.warn("Error loading " + path + ": " + message)
 				path = ""
 			}
 		}
@@ -726,6 +765,7 @@ func (s *Stylesheet) parseSections(str string, mediaQueries []MediaQueryGroup) {
 		selectorStr := collapseSelectors(mbSubstr(sect, 0, i))
 		selectors := splitSelectors(selectorStr)
 		decls := ParseProperties(phpTrim(mbSubstrAll(sect, i+1)))
+		s.warnUnknownProps(decls)
 
 		for _, selector := range selectors {
 			selector = phpTrim(selector)

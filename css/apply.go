@@ -16,8 +16,11 @@ import (
 func (s *Stylesheet) ApplyStyles(doc *html.Document, scfg *style.Config, paperWidth, paperHeight float64) map[int32]*style.Style {
 	rules := s.orderedRules()
 	ruleStyles := make([]*style.Style, len(rules))
+	// The declarations were already parsed (and their property warnings
+	// recorded) in _parse_sections; the re-parse here is silent.
+	rcfg := silentConfig(scfg)
 	for i, r := range rules {
-		st := style.New(scfg, int(r.Origin))
+		st := style.New(rcfg, int(r.Origin))
 		st.SetMediaQueries(toStyleMedia(r.Media))
 		for _, d := range *r.Decls {
 			st.SetProp(d.Property, d.Value, d.Important, false)
@@ -28,12 +31,18 @@ func (s *Stylesheet) ApplyStyles(doc *html.Document, scfg *style.Config, paperWi
 	styles := map[int32]map[int64][]*style.Style{}
 
 	// Add generated content
+	warnedFirst := map[string]bool{}
 	for i, r := range rules {
 		if !strings.Contains(r.Selector, ":before") && !strings.Contains(r.Selector, ":after") {
 			continue
 		}
 		sel := s.SelectorToXpath(r.Selector, true)
 		if sel == nil {
+			// Stylesheet::apply_styles warns once per selector key
+			if !warnedFirst[r.Selector] {
+				warnedFirst[r.Selector] = true
+				s.warn("The CSS selector '" + r.Selector + "' is not valid")
+			}
 			continue
 		}
 		nodes := sel.MatchAll(doc)
@@ -79,13 +88,22 @@ func (s *Stylesheet) ApplyStyles(doc *html.Document, scfg *style.Config, paperWi
 	}
 
 	// Apply all styles in stylesheet
+	warned := map[string]bool{}
 	for i, r := range rules {
 		sel := s.SelectorToXpath(r.Selector, false)
 		if sel == nil {
+			if !warned[r.Selector] {
+				warned[r.Selector] = true
+				s.warn("The CSS selector '" + r.Selector + "' is not valid")
+			}
 			continue
 		}
 		nodes, ok := EvalQuery(doc, sel.Query)
 		if !ok {
+			if !warned[r.Selector] {
+				warned[r.Selector] = true
+				s.warn("The CSS selector '" + r.Selector + "' is not valid")
+			}
 			continue
 		}
 		spec := Specificity(r.Selector, r.Origin)
@@ -220,9 +238,9 @@ func toStyleMedia(groups []MediaQueryGroup) style.MediaQueries {
 }
 
 // pageBaseStyle merges the @page "base" blocks into their style, as _parse_sections stores them
-// in _page_styles["base"].
+// in _page_styles["base"]. Their declarations were parsed (and warned about) at parse time.
 func (s *Stylesheet) pageBaseStyle(scfg *style.Config) *style.Style {
-	base := style.New(scfg, int(OrigAuthor))
+	base := style.New(silentConfig(scfg), int(OrigAuthor))
 	for _, page := range s.PageRules() {
 		if page.Key != "base" {
 			continue
@@ -268,6 +286,7 @@ func mediaMatches(rs, target *style.Style, paperWidth, paperHeight float64, pape
 				featureMatch = containsStr(acceptedMedia, value)
 			default:
 				// Unknown media query: move to the next grouping
+				target.Config().Warn("Unknown media query: " + q.Feature)
 				match = false
 				goto nextGroup
 			}

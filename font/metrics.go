@@ -52,6 +52,10 @@ type Metrics struct {
 
 	// Warnings collects Helpers::record_warnings messages (the global $_dompdf_warnings).
 	Warnings []string
+
+	// WarnSink is the shared $_dompdf_warnings list of one document: warnings
+	// are appended there too when set.
+	WarnSink *[]string
 }
 
 // fontKey is a getFont cache entry: the family (after PHP's falsy handling, so "" means PHP's
@@ -374,6 +378,9 @@ func (m *Metrics) Font(familyRaw *string, subtypeRaw string) *string {
 // recordWarning stores a Helpers::record_warnings message.
 func (m *Metrics) recordWarning(msg string) {
 	m.Warnings = append(m.Warnings, msg)
+	if m.WarnSink != nil {
+		*m.WarnSink = append(*m.WarnSink, msg)
+	}
 }
 
 // phpBasename is basename() for both separators, as PHP on Windows.

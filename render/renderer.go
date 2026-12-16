@@ -34,6 +34,10 @@ type Options struct {
 	ImageByteSizeLimit int
 	ResolveImage       func(url string) ImageSource
 
+	// Warnings collects Helpers::record_warnings messages (the global
+	// $_dompdf_warnings) when non-nil.
+	Warnings *[]string
+
 	// Callbacks are Dompdf::setCallbacks' begin_frame and end_frame
 	// events, called with the frame and the canvas
 	BeginFrame []FrameCallback

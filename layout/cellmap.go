@@ -287,10 +287,14 @@ func (c *Context) cmFramePosition(cm *cellmap, f int32) (float64, float64) {
 	x := tableX
 	if column, ok := cm.columns[col]; cok && ok {
 		x = tableX + column.x
+	} else {
+		c.warn("Frame not found in columns array.  Check your table layout for missing or extra TDs.")
 	}
 	y := tableY
 	if r, ok := cm.rows[row]; rok && ok {
 		y = tableY + r.y
+	} else {
+		c.warn("Frame not found in row array.  Check your table layout for missing or extra TDs.")
 	}
 	return x, y
 }

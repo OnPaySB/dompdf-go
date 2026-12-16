@@ -181,12 +181,16 @@ func (r *Renderer) backgroundImage(urlV any, x, y, width, height float64, st *st
 	cpdfFromGd := true
 	if !cached {
 		if r.opts.ImageByteSizeLimit > 0 && bgWidth*bgHeight*4*4 > float64(r.opts.ImageByteSizeLimit) {
+			r.warn("Background image dimensions are too large to be rendered (calculated size: " +
+				mbString(bgWidth*bgHeight*4*4) + " MB).")
 			return
 		}
 		if src.Type == "png" {
 			cpdfFromGd = false
 		}
 		if r.opts.ImageByteSizeLimit > 0 && (imgW != orgImgW || imgH != orgImgH) && imgW*imgH*4*4 > float64(r.opts.ImageByteSizeLimit) {
+			r.warn("Background image is too large to be rendered (calculated size: " +
+				mbString(imgW*imgH*4*4) + " MB).")
 			return
 		}
 		var ok bool

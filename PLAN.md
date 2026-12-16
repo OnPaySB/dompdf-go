@@ -347,13 +347,15 @@ Done when the image fixtures pass parity, including palette and RGBA logos.
 
 Done when the SVG fixtures pass parity by position. (Checked 2026-12-19: the whole corpus; 29 SVG files compared with Chrome by eye; 22 hostile files and two minutes of fuzzing without a hang or a crash.)
 
-### M16. Options and warnings (port of `Options.php`, `Helpers.php`)
+### M16. Options and warnings (port of `Options.php`, `Helpers.php`) ✅ 2026-12-16
 
-- [ ] Every option in `Options.php` with the same defaults and setters, including `isPhpEnabled` rejected
-- [ ] Warnings collected as dompdf records them (`record_warnings`, `$_dompdf_warnings`)
-- [ ] Debug options that change output (`debugLayout`, `debugLayoutLines`, `debugLayoutBlocks`, `debugLayoutInline`, `debugLayoutPaddingBox`)
+- [x] Every option in `Options.php` with the same defaults and setters, including `isPhpEnabled` rejected — 2026-12-16: `dompdf/options.go` (all options in declaration order with their constructor defaults; `Set`/`SetValue`/`Get` port the `set()` attribute mapping with its key normalisation, `enable*` aliases and the `enable_pdfa` case-sensitivity quirk; the `validate*` rules keep PHP's `parse_url` quirks; `imageByteSizeLimit` parses the ini memory limit with the `is_numeric` quirks). `isPhpEnabled` is rejected with an error on every alias. `go run ./harness/cmd/optionscheck` — 2,536 dump lines equal, 0 differ (34 defaults, 82 setter cases, 18 `get()` cases, 36 `validate*` results)
+- [x] Warnings collected as dompdf records them (`record_warnings`, `$_dompdf_warnings`) — 2026-12-16: `dompdf/helpers.go` (`RecordWarnings` with the errno mask and the throw-on-non-warning) and one shared per-document sink at every PHP recording site in PHP's phase order (parse, apply, decoration, layout, render) across `css`, `style`, `font`, `layout`, `render`, `image`; `go run ./harness/cmd/warningscheck` — 181/181 fixtures with identical warnings in order (40 PHP = 40 Go). The rest of `Helpers.php` is ported beside its users (`explode_url`/`build_url`/`parse_data_uri` in `css/url.go`, `getFileContent` in `font/url.go`, `uniord` in `pdf`, `mb_ucwords` in `frame/text.go`, the dec2* helpers in `frame/counters.go`)
+- [x] Debug options that change output (`debugLayout`, `debugLayoutLines`, `debugLayoutBlocks`, `debugLayoutInline`, `debugLayoutPaddingBox`) — 2026-12-16: on `dompdf.Options`, wired through `render.Options` to M13's debug boxes; `warningscheck`'s render-trace comparison is identical for all 7 flag combinations (including `debugLayoutPaddingBox` alone drawing nothing extra, as in PHP)
 
-Done when the options matrix fixtures pass parity.
+Done when the options matrix fixtures pass parity. (Checked 2026-12-16: `optionscheck` 2,536/0 and the `features/options-*` fixtures green, plus `warningscheck` 181/181 with its 7/7 debug combinations; `layoutcheck` 165/165, `framecheck`/`computedcheck` 165/165, `stylecheck` 1,118,585/0, `matchcheck` 76,065/0, `csscheck` 1,029/0 with no regressions.)
+
+Notes: `NewOptions` leaves `imageByteSizeLimit` at −1 and the PHP constructor fills it from the ini memory limit (M17 mirrors that); `Options.Set` applies keys in sorted order where PHP is insertion-ordered, so use `SetValue` for order-sensitive application; the full `$_dompdf_warnings` order is one shared `[]string` wired through `css.Config.Warnings`, `style.Config`, `font.Metrics.WarnSink`, `layout.Context.Warnings`, `render.Options.Warnings` and `image.Cache.Warnings` (see `harness/cmd/warningscheck/pipeline.go` for the reference wiring M17 should use).
 
 ### M17. API and integration
 
