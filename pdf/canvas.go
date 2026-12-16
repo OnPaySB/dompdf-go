@@ -45,7 +45,7 @@ func PaperSize(name, orientation string) [4]float64 {
 
 // CanvasOptions are the dompdf options the adapter reads.
 type CanvasOptions struct {
-	Version         string // dompdf version, for the Producer entry
+	Producer        string // the Producer entry; Cpdf's default when empty
 	FontCache       string
 	TempDir         string
 	FontSubsetting  bool
@@ -90,7 +90,9 @@ type Canvas struct {
 func NewCanvas(size [4]float64, opts CanvasOptions) *Canvas {
 	c := &Canvas{opts: opts, currentOpacity: 1}
 	c.pdf = New(size, true, opts.FontCache, opts.TempDir)
-	c.pdf.AddInfo("Producer", opts.Version+" + CPDF")
+	if opts.Producer != "" {
+		c.pdf.AddInfo("Producer", opts.Producer)
+	}
 	now := opts.Now
 	if now.IsZero() {
 		now = time.Now()

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/onpaysb/dompdf-go/font"
+	"github.com/onpaysb/dompdf-go/internal/version"
 )
 
 // reImageLimit is setImageByteSizeLimit's /^(\d+)([KMG])$/i shorthand match.
@@ -106,16 +107,10 @@ func NewOptions(rootDir string) *Options {
 	o.SetFontDir(rootDir + "/lib/fonts")
 	o.SetFontCache(o.FontDir())
 
-	version := ""
-	if data, err := os.ReadFile(filepath.Join(rootDir, "VERSION")); err == nil {
-		if v := strings.TrimSpace(string(data)); v != "" && v != "$Format:<%h>$" {
-			version = "/" + v
-		}
-	}
 	o.httpContext = HttpContext{
 		"http": {
 			"follow_location": false,
-			"user_agent":      "Dompdf" + version + " https://github.com/dompdf/dompdf",
+			"user_agent":      version.UserAgent(),
 		},
 	}
 

@@ -59,7 +59,8 @@ func (n *normalizer) document() {
 	info := n.doc.Dict(n.doc.Trailer["Info"])
 	keys := sortedKeys(info)
 	for _, k := range keys {
-		if k == "CreationDate" || k == "ModDate" {
+		// The dates and the Producer (dompdf-go's own name and version) differ by design
+		if k == "CreationDate" || k == "ModDate" || k == "Producer" {
 			continue
 		}
 		n.add("doc", "info", k+"="+pdfread.Format(resolveDeep(n.doc, info[pdfread.Name(k)], 0)))

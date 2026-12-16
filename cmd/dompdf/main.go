@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/onpaysb/dompdf-go/dompdf"
+	"github.com/onpaysb/dompdf-go/internal/version"
 )
 
 func main() {
@@ -44,6 +45,9 @@ func main() {
 		case "help", "-h", "--help":
 			usage()
 			return
+		case "version", "--version":
+			fmt.Println("dompdf-go " + version.String())
+			return
 		}
 	}
 	os.Exit(runContract(os.Args[1:]))
@@ -54,6 +58,7 @@ func usage() {
   dompdf <in.html> <out.pdf> [--runs=N] [--options=file.json]   render with fixture options, timing JSON
   dompdf render [flags] [input.html|-] [output.pdf|-]           render with option flags
   dompdf worker [flags]                                        run as a rendering worker
+  dompdf --version                                             print the version
 `)
 }
 

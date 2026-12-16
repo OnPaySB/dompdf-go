@@ -16,12 +16,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 
 	"github.com/onpaysb/dompdf-go/dompdf"
 	"github.com/onpaysb/dompdf-go/font"
 	"github.com/onpaysb/dompdf-go/harness/fixtures"
 )
+
+// userAgent matches the httpContext user agent value in a dump line.
+var userAgent = regexp.MustCompile(`(user_agent: string )[^}]*`)
 
 // names lists the options in Options.php's declaration order.
 var names = []string{
@@ -45,8 +49,9 @@ func main() {
 		}
 	}
 
-	want := runPHP(root, rootDir)
-	got := goDump(rootDir, memLimit)
+	// The user agent names dompdf-go and its version instead of dompdf's, by design
+	want := userAgent.ReplaceAllString(runPHP(root, rootDir), "${1}<user agent>")
+	got := userAgent.ReplaceAllString(goDump(rootDir, memLimit), "${1}<user agent>")
 
 	wl, gl := strings.Split(want, "\n"), strings.Split(got, "\n")
 	ok, failed, diffs := 0, 0, 0

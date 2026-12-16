@@ -18,6 +18,7 @@ import (
 	"github.com/onpaysb/dompdf-go/frame"
 	"github.com/onpaysb/dompdf-go/html"
 	"github.com/onpaysb/dompdf-go/image"
+	"github.com/onpaysb/dompdf-go/internal/version"
 	"github.com/onpaysb/dompdf-go/pdf"
 	"github.com/onpaysb/dompdf-go/style"
 )
@@ -335,26 +336,12 @@ func lengthEqual(a, b float64) bool {
 // canvasOptions builds the adapter options from the engine options.
 func (d *Dompdf) canvasOptions() pdf.CanvasOptions {
 	return pdf.CanvasOptions{
-		Version:         d.version(),
+		Producer:        version.Producer(),
 		FontCache:       d.options.FontCache(),
 		TempDir:         d.options.TempDir(),
 		FontSubsetting:  d.options.IsFontSubsettingEnabled(),
 		FontHeightRatio: d.options.FontHeightRatio(),
 	}
-}
-
-// version is Dompdf::$version: "dompdf <version>" from the installation's
-// VERSION file.
-func (d *Dompdf) version() string {
-	data, err := os.ReadFile(filepath.Join(d.options.RootDir(), "VERSION"))
-	if err != nil {
-		return "dompdf"
-	}
-	v := strings.TrimSpace(string(data))
-	if v == "$Format:<%h>$" {
-		return "dompdf"
-	}
-	return "dompdf " + v
 }
 
 // stylesheetConfig builds the stylesheet's environment: the document's URL

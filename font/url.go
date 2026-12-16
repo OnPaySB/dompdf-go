@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/onpaysb/dompdf-go/font/fontlib"
+	"github.com/onpaysb/dompdf-go/internal/version"
 )
 
 // parseFontFile is Font::load($file) + ->parse() from php-font-lib, on the file's content.
@@ -244,13 +245,13 @@ func hexVal(c byte) (byte, bool) {
 	return 0, false
 }
 
-// getRemote downloads a URL as PHP's curl path does: no redirects, and dompdf's user agent.
+// getRemote downloads a URL as PHP's curl path does: no redirects, and a dompdf-go user agent.
 func getRemote(uri, rootDir string) ([]byte, bool) {
 	req, err := http.NewRequest("GET", uri, nil)
 	if err != nil {
 		return nil, false
 	}
-	req.Header.Set("User-Agent", "Dompdf "+dompdfVersion(rootDir)+" https://github.com/dompdf/dompdf")
+	req.Header.Set("User-Agent", version.UserAgent())
 	client := &http.Client{
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -266,17 +267,4 @@ func getRemote(uri, rootDir string) ([]byte, bool) {
 		return nil, false
 	}
 	return data, true
-}
-
-// dompdfVersion reads the dompdf VERSION file, as Options::__construct does for the user agent.
-func dompdfVersion(rootDir string) string {
-	data, err := os.ReadFile(rootDir + "/VERSION")
-	if err != nil {
-		return ""
-	}
-	v := strings.TrimSpace(string(data))
-	if v == "$Format:<%h>$" {
-		return ""
-	}
-	return v
 }
