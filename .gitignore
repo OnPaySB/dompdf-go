@@ -2,5 +2,6 @@
 /reference/fonts/
 /out/
 /harness/out/
+/dist/
 *.test
 *.prof

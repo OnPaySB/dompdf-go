@@ -251,6 +251,7 @@ func (c *Cpdf) Output(debug bool) []byte {
 		sum := md5.Sum(fmt.Appendf(nil, "DOMPDF%s%d%d", tmp, time.Now().UnixNano(), rand.Int64()))
 		c.FileIdentifier = hex.EncodeToString(sum[:])
 	}
+	c.EncOutputKeys() // o_encryption 'keys' once the file identifier exists
 
 	n := len(c.objects)
 	for id := 0; id < n; id++ {
@@ -283,6 +284,7 @@ func (c *Cpdf) Output(debug bool) []byte {
 		fmt.Fprintf(&out, "%010d 00000 n \n", p)
 	}
 	fmt.Fprintf(&out, "trailer\n<<\n/Size %d\n/Root 1 0 R\n/Info %d 0 R\n", len(xref)+1, c.infoObject)
+	out.WriteString(c.EncTrailerEntry())
 	fmt.Fprintf(&out, "/ID[<%s><%s>]\n", c.FileIdentifier, c.FileIdentifier)
 	pos++
 	fmt.Fprintf(&out, ">>\nstartxref\n%d\n%%%%EOF\n", pos)

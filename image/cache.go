@@ -46,6 +46,10 @@ type Cache struct {
 	sizes      map[string]ImageInfo         // dompdf_getimagesize's static $cache
 	warnings   []string                     // $_dompdf_warnings
 	broken     string
+
+	// WarnSink is the shared $_dompdf_warnings list of one document: warnings
+	// are appended there too, in recording order with the other sources.
+	WarnSink *[]string
 }
 
 // NewCache starts a document's image cache.
@@ -223,6 +227,9 @@ func (c *Cache) Size(file string) ImageInfo {
 // warnings and notices.
 func (c *Cache) recordWarning(msg string) {
 	c.warnings = append(c.warnings, msg)
+	if c.WarnSink != nil {
+		*c.WarnSink = append(*c.WarnSink, msg)
+	}
 }
 
 // AddTempImage is Cache::addTempImage: a converted version of an image file.

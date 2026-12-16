@@ -283,6 +283,11 @@ func (c *Cpdf) oInfoNew(id int) {
 }
 
 func (o *infoObj) out(c *Cpdf, id int, b []byte) []byte {
+	e := c.encStateReadOnly()
+	encrypted := e != nil && e.encrypted
+	if encrypted {
+		c.EncryptInit(id)
+	}
 	b = objHeader(b, id)
 	b = append(b, "<<\n"...)
 	for _, e := range o.entries {
@@ -292,6 +297,9 @@ func (o *infoObj) out(c *Cpdf, id int, b []byte) []byte {
 		v := e.v
 		if e.k != "CreationDate" && e.k != "ModDate" {
 			v = string(utf8toUTF16BE(v, true))
+		}
+		if encrypted {
+			v = c.EncryptOnly(v)
 		}
 		b = append(b, c.filterText(v, false, false)...)
 		b = append(b, ")\n"...)
@@ -380,7 +388,7 @@ func (o *actionObj) out(c *Cpdf, id int, b []byte) []byte {
 		}
 	case "URI":
 		b = append(b, "\n/S /URI\n/URI ("...)
-		b = append(b, c.filterText(o.url, false, false)...)
+		b = append(b, c.filterText(c.EncStr(id, o.url), false, false)...)
 		b = append(b, ')')
 	}
 	return append(b, "\n>>\nendobj"...)
@@ -542,6 +550,7 @@ func (o *contentsObj) out(c *Cpdf, id int, b []byte) []byte {
 		b = append(b, "\n/Length "...)
 		b = strconv.AppendInt(b, int64(len(data)), 10)
 		b = append(b, " >>\nstream\n"...)
+		data = c.EncData(id, data)
 		b = append(b, data...)
 		b = append(b, "\nendstream"...)
 	}
@@ -649,7 +658,7 @@ func (o *imageObj) out(c *Cpdf, id int, b []byte) []byte {
 	b = append(b, "\n/Length "...)
 	b = strconv.AppendInt(b, int64(len(o.data)), 10)
 	b = append(b, ">>\nstream\n"...)
-	b = append(b, o.data...)
+	b = append(b, c.EncData(id, o.data)...)
 	return append(b, "\nendstream\nendobj"...)
 }
 
@@ -736,11 +745,12 @@ end
 end`
 
 func (o *toUnicodeObj) out(c *Cpdf, id int, b []byte) []byte {
+	stream := c.ToUnicodeStream(id)
 	b = objHeader(b, id)
 	b = append(b, "<</Length "...)
-	b = strconv.AppendInt(b, int64(len(toUnicodeStream)), 10)
+	b = strconv.AppendInt(b, int64(len(stream)), 10)
 	b = append(b, " >>\nstream\n"...)
-	b = append(b, toUnicodeStream...)
+	b = append(b, stream...)
 	return append(b, "\nendstream\nendobj"...)
 }
 
@@ -811,7 +821,7 @@ type cidSystemInfoObj struct{}
 
 func (o *cidSystemInfoObj) out(c *Cpdf, id int, b []byte) []byte {
 	b = objHeader(b, id)
-	return append(b, "<</Registry (Adobe)\n/Ordering (UCS)\n/Supplement 0\n>>\nendobj"...)
+	return append(b, c.CIDSystemInfoBody(id)...)
 }
 
 type fontGIDtoCIDMapObj struct {
@@ -834,6 +844,6 @@ func (o *fontGIDtoCIDMapObj) out(c *Cpdf, id int, b []byte) []byte {
 	b = append(b, "\n/Length "...)
 	b = strconv.AppendInt(b, int64(len(tmp)), 10)
 	b = append(b, ">>\nstream\n"...)
-	b = append(b, tmp...)
+	b = append(b, c.EncData(id, tmp)...)
 	return append(b, "\nendstream\nendobj"...)
 }

@@ -24,6 +24,7 @@ dompdf-go is a Go port of dompdf 3.1.6. [PLAN.md](PLAN.md) holds the goals, the 
 - Performance comes from data layout (see Algorithms in PLAN.md), never from changing results. When an optimisation changes output, it's a parity bug.
 - Third-party Go modules: standard library and `golang.org/x/...` first. Anything else needs a note in PLAN.md with the reason. `github.com/boxesandglue/svgreader` is the only one.
 - Format with `gofmt`; `go vet ./...` and `go test ./...` must pass before ticking a task.
+- Format the PHP client (`php/` and `scripts/`) with PHP CS Fixer. The client targets PHP 8.3 and Laravel 13 or newer.
 - Don't write PHP-side changes into the consuming app from here.
 
 ## Git
