@@ -395,12 +395,15 @@ Done when the enlarged corpus is green at every gate and M21 can run its sign-of
 
 ### M20. Performance
 
+- [x] Baseline at port completion, before any performance work — 2026-12-16: `harness/bench.md` over the 31 client fixtures, 4.5× geometric mean, slowest 1.0× (`oncert/certificate-jpeg`, ~1.1 s in both); OnPay 3.0–6.9×, MyLink 3.6×, OnSend 5.7–5.9×, OnCert invoices 5.8×, certificates 3.4–3.8× (PHP ~11 s in GD’s alpha split)
 - [ ] Profile with pprof on the corpus and record the top costs in `harness/bench.md`
 - [ ] At least 5× faster than PHP on every fixture and on the geometric mean
 - [ ] 20× or more on the geometric mean (target)
 - [ ] Cold first-document time and peak memory recorded, no regressions in parity
 
 Done when the first two tasks hold on the latest `harness/bench.md`.
+
+Notes: land each performance improvement as its own commit, and with each one run `go run ./harness/cmd/bench -php-from harness/bench.md` (Go timed, PHP columns kept from the baseline) and commit the regenerated `harness/bench.md` with it, so every step is recorded against the baseline. Time PHP again (a plain `bench`, or `-filter` for new or changed fixtures) only when fixtures, the PHP setup or the machine change, and once more for M21’s sign-off.
 
 ### M21. Parity sign-off
 
