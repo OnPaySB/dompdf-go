@@ -181,7 +181,7 @@ func runPipeline(fixture string, rec *recorder) []string {
 		DPI:              dpi,
 		PaperWidth:       paper[2],
 		PaperHeight:      paper[3],
-		AllowedProtocols: allowedProtocols(o),
+		AllowedProtocols: o.CSSProtocols(),
 		Warnings:         &warnings,
 	}
 
@@ -197,13 +197,7 @@ func runPipeline(fixture string, rec *recorder) []string {
 		Chroot:      []string{chroot},
 		Warnings:    &warnings,
 	}
-	scfg.AllowedProtocols = map[string][]style.ProtocolRule{}
-	for proto, rules := range o.AllowedProtocols() {
-		for _, r := range rules {
-			r := r
-			scfg.AllowedProtocols[proto] = append(scfg.AllowedProtocols[proto], style.ProtocolRule(r))
-		}
-	}
+	scfg.AllowedProtocols = o.StyleProtocols()
 
 	cfg.RegisterFont = func(ff css.FontFace, src css.FontSource) bool {
 		st := style.New(scfg, int(css.OrigAuthor))
@@ -405,18 +399,6 @@ func paperSize(paper []any) [4]float64 {
 		}
 	}
 	return size
-}
-
-// allowedProtocols converts the options' protocol rules for the stylesheet loader.
-func allowedProtocols(opts *dompdf.Options) map[string][]css.ProtocolRule {
-	out := map[string][]css.ProtocolRule{}
-	for proto, rules := range opts.AllowedProtocols() {
-		for _, r := range rules {
-			r := r
-			out[proto] = append(out[proto], css.ProtocolRule(r))
-		}
-	}
-	return out
 }
 
 // linkAccepted is processHtml's <link rel=stylesheet> acceptance.

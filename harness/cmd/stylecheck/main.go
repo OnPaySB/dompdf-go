@@ -215,14 +215,7 @@ func runGo(rootDir, fontDir, chrootDir string, jobs []job) string {
 		FontHeightRatio: 1.2,
 	})
 	m := font.NewMetrics(canvas, opts)
-	allowed := map[string][]style.ProtocolRule{}
-	for protocol, rules := range opts.AllowedProtocols() {
-		allowed[protocol] = nil
-		for _, rule := range rules {
-			r := rule
-			allowed[protocol] = append(allowed[protocol], func(uri string) (bool, string) { return r(uri) })
-		}
-	}
+	allowed := opts.StyleProtocols()
 
 	var b strings.Builder
 	for _, j := range jobs {

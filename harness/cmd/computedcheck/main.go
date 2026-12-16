@@ -41,6 +41,8 @@ func main() {
 	rootDir, _ = filepath.EvalSymlinks(rootDir)
 	chroot, _ = filepath.EvalSymlinks(chroot)
 	fontDir, _ = filepath.EvalSymlinks(fontDir)
+	// computed.php's fontDir is __DIR__ . '/fonts', so @font-face cache paths end in reference/fonts/<name>
+	fontDir = filepath.Dir(fontDir) + "/fonts"
 	sortedProps = style.DefaultsOrder()
 	sortStrings(sortedProps)
 
@@ -144,7 +146,7 @@ func goDump(fixture string) string {
 		DPI:              96,
 		PaperWidth:       612,
 		PaperHeight:      792,
-		AllowedProtocols: allowedProtocols(opts),
+		AllowedProtocols: opts.CSSProtocols(),
 	}
 
 	scfg := &style.Config{
@@ -157,6 +159,8 @@ func goDump(fixture string) string {
 		Host:        host,
 		BasePath:    basePath,
 		Chroot:      []string{chroot},
+
+		AllowedProtocols: opts.StyleProtocols(),
 	}
 
 	cfg.RegisterFont = func(ff css.FontFace, src css.FontSource) bool {
@@ -242,18 +246,6 @@ func dumpElements(doc *html.Document) []int32 {
 func blobsOf(sheet *css.Stylesheet) map[string]string {
 	blobs, _ := sheet.Blobs()
 	return blobs
-}
-
-// allowedProtocols converts the options' protocol rules for the stylesheet loader.
-func allowedProtocols(opts *dompdf.Options) map[string][]css.ProtocolRule {
-	out := map[string][]css.ProtocolRule{}
-	for proto, rules := range opts.AllowedProtocols() {
-		for _, r := range rules {
-			r := r
-			out[proto] = append(out[proto], css.ProtocolRule(r))
-		}
-	}
-	return out
 }
 
 // linkAccepted is processHtml's <link rel=stylesheet> acceptance.

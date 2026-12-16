@@ -372,13 +372,7 @@ func (d *Dompdf) stylesheetConfig(protocol, host, basePath string, size [4]float
 		Chroot:      d.options.Chroot(),
 		Warnings:    &d.warnings,
 	}
-	d.styleCfg.AllowedProtocols = map[string][]style.ProtocolRule{}
-	for proto, rules := range d.options.AllowedProtocols() {
-		for _, r := range rules {
-			r := r
-			d.styleCfg.AllowedProtocols[proto] = append(d.styleCfg.AllowedProtocols[proto], style.ProtocolRule(r))
-		}
-	}
+	d.styleCfg.AllowedProtocols = d.options.StyleProtocols()
 	cfg := css.Config{
 		Protocol:         protocol,
 		Host:             host,
@@ -389,21 +383,34 @@ func (d *Dompdf) stylesheetConfig(protocol, host, basePath string, size [4]float
 		DPI:              float64(d.options.Dpi()),
 		PaperWidth:       size[2],
 		PaperHeight:      size[3],
-		AllowedProtocols: allowedProtocols(d.options),
+		AllowedProtocols: d.options.CSSProtocols(),
 		Warnings:         &d.warnings,
 	}
 	cfg.RegisterFont = d.registerFont
 	return cfg
 }
 
-// allowedProtocols converts the options' protocol rules for the stylesheet and
-// image loaders.
-func allowedProtocols(opts *Options) map[string][]css.ProtocolRule {
+// CSSProtocols is AllowedProtocols for the stylesheet and image loaders. Every
+// allowed protocol has a key, even one without rules (data:// by default).
+func (o *Options) CSSProtocols() map[string][]css.ProtocolRule {
 	out := map[string][]css.ProtocolRule{}
-	for proto, rules := range opts.AllowedProtocols() {
+	for proto, rules := range o.AllowedProtocols() {
+		out[proto] = make([]css.ProtocolRule, 0, len(rules))
 		for _, r := range rules {
-			r := r
 			out[proto] = append(out[proto], css.ProtocolRule(r))
+		}
+	}
+	return out
+}
+
+// StyleProtocols is AllowedProtocols for the style layer's url() resolution,
+// keyed like CSSProtocols.
+func (o *Options) StyleProtocols() map[string][]style.ProtocolRule {
+	out := map[string][]style.ProtocolRule{}
+	for proto, rules := range o.AllowedProtocols() {
+		out[proto] = make([]style.ProtocolRule, 0, len(rules))
+		for _, r := range rules {
+			out[proto] = append(out[proto], style.ProtocolRule(r))
 		}
 	}
 	return out

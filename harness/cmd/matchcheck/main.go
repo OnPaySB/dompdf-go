@@ -138,13 +138,7 @@ func collectSelectors(root, rootDir, chrootDir, htmlCSS string) []string {
 func sheetConfig(rootDir, chrootDir, basePath string) css.Config {
 	opts := dompdf.NewOptions(rootDir)
 	opts.SetChroot([]string{chrootDir})
-	allowed := map[string][]css.ProtocolRule{}
-	for protocol, protocolRules := range opts.AllowedProtocols() {
-		for _, rule := range protocolRules {
-			r := rule
-			allowed[protocol] = append(allowed[protocol], func(uri string) (bool, string) { return r(uri) })
-		}
-	}
+	allowed := opts.CSSProtocols()
 	return css.Config{
 		Protocol:         "file://",
 		Host:             "",

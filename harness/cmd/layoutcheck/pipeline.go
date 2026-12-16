@@ -118,7 +118,7 @@ func goDump(fixture string) string {
 		DPI:              dpi,
 		PaperWidth:       paper[2],
 		PaperHeight:      paper[3],
-		AllowedProtocols: allowedProtocols(pdompdf),
+		AllowedProtocols: pdompdf.CSSProtocols(),
 	}
 
 	scfg := &style.Config{
@@ -132,13 +132,7 @@ func goDump(fixture string) string {
 		BasePath:    basePath,
 		Chroot:      []string{chroot},
 	}
-	scfg.AllowedProtocols = map[string][]style.ProtocolRule{}
-	for proto, rules := range pdompdf.AllowedProtocols() {
-		for _, r := range rules {
-			r := r
-			scfg.AllowedProtocols[proto] = append(scfg.AllowedProtocols[proto], style.ProtocolRule(r))
-		}
-	}
+	scfg.AllowedProtocols = pdompdf.StyleProtocols()
 
 	cfg.RegisterFont = func(ff css.FontFace, src css.FontSource) bool {
 		// _parse_font_face's $style: the raw family and the computed weight and style
@@ -288,18 +282,6 @@ func paperSize(paper []any) [4]float64 {
 func blobsOf(sheet *css.Stylesheet) map[string]string {
 	blobs, _ := sheet.Blobs()
 	return blobs
-}
-
-// allowedProtocols converts the options' protocol rules for the stylesheet loader.
-func allowedProtocols(opts *dompdf.Options) map[string][]css.ProtocolRule {
-	out := map[string][]css.ProtocolRule{}
-	for proto, rules := range opts.AllowedProtocols() {
-		for _, r := range rules {
-			r := r
-			out[proto] = append(out[proto], css.ProtocolRule(r))
-		}
-	}
-	return out
 }
 
 // linkAccepted is processHtml's <link rel=stylesheet> acceptance.

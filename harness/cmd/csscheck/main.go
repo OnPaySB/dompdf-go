@@ -351,13 +351,7 @@ func runPHP(root, rootDir, fontDir, chrootDir, manifestPath string) map[string]s
 func runGo(rootDir, chrootDir string, jobs []job) map[string]string {
 	opts := dompdf.NewOptions(rootDir)
 	opts.SetChroot([]string{chrootDir})
-	allowed := map[string][]css.ProtocolRule{}
-	for protocol, protocolRules := range opts.AllowedProtocols() {
-		for _, rule := range protocolRules {
-			r := rule
-			allowed[protocol] = append(allowed[protocol], func(uri string) (bool, string) { return r(uri) })
-		}
-	}
+	allowed := opts.CSSProtocols()
 
 	out := map[string]string{}
 	var b strings.Builder
