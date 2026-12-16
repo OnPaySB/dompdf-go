@@ -258,3 +258,7 @@ func realpath(p string) string {
 	}
 	return resolved
 }
+
+// ImageByteSizeLimitNum is the image byte size limit as a number. The option
+// arrives with M16; until then there is no limit.
+func (o *Options) ImageByteSizeLimitNum() float64 { return -1 }

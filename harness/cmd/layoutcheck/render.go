@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/onpaysb/dompdf-go/font"
+	img "github.com/onpaysb/dompdf-go/image"
 	"github.com/onpaysb/dompdf-go/layout"
 	"github.com/onpaysb/dompdf-go/pdf"
 	"github.com/onpaysb/dompdf-go/render"
@@ -38,7 +39,7 @@ var skippedMethods = map[string]bool{
 }
 
 // goRender renders every page and returns the canonical drawing calls.
-func goRender(r *layout.Context, canvas *pdf.Canvas, fm *font.Metrics, protocol, host, basePath string, raw map[string]any) string {
+func goRender(r *layout.Context, canvas *pdf.Canvas, fm *font.Metrics, protocol, host, basePath string, raw map[string]any, imgCache *img.Cache) string {
 	// Options defaults as dompdf's Options
 	flag := func(name string, def bool) bool {
 		if v, ok := raw[name].(bool); ok {
@@ -50,7 +51,8 @@ func goRender(r *layout.Context, canvas *pdf.Canvas, fm *font.Metrics, protocol,
 	if v, ok := raw["dpi"].(float64); ok {
 		dpi = int(v)
 	}
-	rec := &recorder{Canvas: canvas, gd: map[string][]byte{}}
+	rec := &recorder{Canvas: canvas, gd: map[string][]byte{}, gdImages: img.NewGDImages(imgCache)}
+	canvas.Images = rec.gdImages
 	rend := render.New(rec, r, fm, render.Options{
 		DebugLayout:           flag("debugLayout", false),
 		DebugLayoutLines:      flag("debugLayoutLines", true),
@@ -67,13 +69,11 @@ func goRender(r *layout.Context, canvas *pdf.Canvas, fm *font.Metrics, protocol,
 		TempDir:               os.TempDir(),
 		ImageByteSizeLimit:    -1,
 		ResolveImage: func(url string) render.ImageSource {
-			info := resolveImage(url, protocol, host, basePath)
-			if info.Broken {
-				return render.ImageSource{URL: info.URL, Broken: true}
+			resolved, typ, message := imgCache.ResolveURL(url, protocol, host, basePath)
+			if message != "" {
+				return render.ImageSource{URL: resolved, Broken: true}
 			}
-			data := readImageURL(info.URL)
-			_, _, typ, _ := dompdfImageSize(data)
-			return render.ImageSource{URL: info.URL, Type: typ, Width: info.Width, Height: info.Height, Data: data}
+			return render.ImageSource{URL: resolved, Type: typ, Width: imgCache.Size(resolved).Width, Height: imgCache.Size(resolved).Height, Data: readImageURL(resolved)}
 		},
 	})
 	r.OnRender = func(page int32) bool {
@@ -286,7 +286,11 @@ func canonPHP(method string, a []any) string {
 		fill := len(a) > 6 && a[6] == true
 		return fmt.Sprintf("circle %s %s %s %s %s %s %v", fnum(n(0)), fnum(n(1)), fnum(n(2)), col(3), w, fnums(arr(5, []float64{})), fill)
 	case "image":
-		return "image " + fnums([]float64{n(1), n(2), n(3), n(4)}) + " " + pixelHash(readTraceFile(traceDir, s(0)))
+		conv := "-"
+		if s(7) != "" {
+			conv = pixelHash(readTraceFile(traceDir, s(7)))
+		}
+		return "image " + fnums([]float64{n(1), n(2), n(3), n(4)}) + " " + pixelHash(readTraceFile(traceDir, s(0))) + " " + conv
 	case "text":
 		return fmt.Sprintf("text %s %s %q %s %s %s %s %s %s", fnum(n(0)), fnum(n(1)), s(2), fontBase(s(3)), fnum(n(4)), col(5), fnum(n(6)), fnum(n(7)), fnum(n(8)))
 	case "clipping_end", "new_page", "save", "restore":
@@ -314,8 +318,9 @@ func fontBase(p string) string {
 // the real canvas.
 type recorder struct {
 	*pdf.Canvas
-	lines []string
-	gd    map[string][]byte
+	lines    []string
+	gd       map[string][]byte
+	gdImages *img.GDImages
 }
 
 func (r *recorder) add(s string) { r.lines = append(r.lines, s) }
@@ -372,13 +377,22 @@ func (r *recorder) Circle(x, y, rad float64, col pdf.CanvasColor, width *float64
 }
 
 func (r *recorder) Image(img string, x, y, w, h float64) {
+	// Run the production dispatch (Canvas.Image), which converts GIF, BMP and
+	// WebP images to PNG through the image package
+	r.Canvas.Image(img, x, y, w, h)
+	conv := "-"
+	if tmp := r.gdImages.Cache.GetTempImage(img, "default"); tmp != "" {
+		if data, err := os.ReadFile(tmp); err == nil {
+			conv = pixelHash(data)
+		}
+	}
 	var data []byte
 	if strings.Contains(img, "://") || strings.HasPrefix(img, "data:") {
 		data = readImageURL(img)
 	} else {
 		data, _ = os.ReadFile(img)
 	}
-	r.add("image " + fnums([]float64{x, y, w, h}) + " " + pixelHash(data))
+	r.add("image " + fnums([]float64{x, y, w, h}) + " " + pixelHash(data) + " " + conv)
 }
 
 func (r *recorder) Text(x, y float64, text, fnt string, size float64, col pdf.CanvasColor, wordSpace, charSpace, angle float64) {

@@ -221,6 +221,27 @@ func encodePNG(w, h, colorType int, pix []byte, trns []byte) []byte {
 	return b.Bytes()
 }
 
+// encodePNGPalette writes a palette PNG of the given bit depth (1, 2, 4 or
+// 8), with the rows packed tightly as libpng writes them.
+func encodePNGPalette(w, h, bitDepth int, pix []byte, palette, trns []byte) []byte {
+	var b bytes.Buffer
+	b.WriteString("\x89PNG\r\n\x1a\n")
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr, uint32(w))
+	binary.BigEndian.PutUint32(ihdr[4:], uint32(h))
+	ihdr[8] = byte(bitDepth)
+	ihdr[9] = 3
+	writeChunk(&b, "IHDR", ihdr)
+	writeChunk(&b, "PLTE", palette)
+	if trns != nil {
+		writeChunk(&b, "tRNS", trns)
+	}
+	rowBytes := (w*bitDepth + 7) / 8
+	writeChunk(&b, "IDAT", pngIDAT(rowBytes, h, 1, pix))
+	writeChunk(&b, "IEND", nil)
+	return b.Bytes()
+}
+
 func writeChunk(b *bytes.Buffer, typ string, body []byte) {
 	var hdr [8]byte
 	binary.BigEndian.PutUint32(hdr[:], uint32(len(body)))

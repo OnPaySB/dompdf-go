@@ -4,7 +4,9 @@ import (
 	"encoding/binary"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 type pngTransparency struct {
@@ -26,6 +28,19 @@ type imageOptions struct {
 	masked       bool
 	isMask       bool
 	transparency *pngTransparency
+}
+
+// readImageFile reads an image file given as a path or a file:// URL (PHP's
+// fopen handles both).
+func readImageFile(file string) ([]byte, error) {
+	if strings.HasPrefix(strings.ToLower(file), "file://") {
+		path := file[7:]
+		if len(path) >= 3 && path[0] == '/' && path[2] == ':' {
+			path = path[1:]
+		}
+		file = filepath.FromSlash(path)
+	}
+	return os.ReadFile(file)
 }
 
 func (c *Cpdf) oImageNew(id int, o imageOptions) {
@@ -133,7 +148,7 @@ func (c *Cpdf) AddPngFromFile(file string, x, y, w, h float64) {
 		c.addPngFromBuf(nil, file, x, y, w, h, false, false)
 		return
 	}
-	data, err := os.ReadFile(file)
+	data, err := readImageFile(file)
 	if err != nil || len(data) < 29 {
 		return
 	}
@@ -342,7 +357,7 @@ func (c *Cpdf) AddJpegFromFile(file string, x, y, w, h float64) {
 		iw, ih, channels = e.w, e.h, e.c
 	} else {
 		var err error
-		data, err = os.ReadFile(file)
+		data, err = readImageFile(file)
 		if err != nil {
 			return
 		}

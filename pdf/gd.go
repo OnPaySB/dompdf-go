@@ -19,6 +19,7 @@ type gdImage struct {
 	green       [256]int
 	blue        [256]int
 	alpha       [256]int
+	open        [256]int
 	colorsTotal int
 	transparent int
 
@@ -28,6 +29,33 @@ type gdImage struct {
 }
 
 func gdTrueColorAlpha(r, g, b, a int) int32 { return int32(a<<24 | r<<16 | g<<8 | b) }
+
+// gdCreatePalette is gdImageCreate(): a palette image with every color slot
+// open (unused) and the pixels at index 0.
+func gdCreatePalette(w, h int) *gdImage {
+	im := &gdImage{w: w, h: h, pixels: make([]uint8, w*h), transparent: -1, colorsTotal: 0}
+	for i := range im.open {
+		im.open[i] = 1
+	}
+	return im
+}
+
+// setPalettePixel is gdImageSetPixel on a palette image (bounds checked).
+func (im *gdImage) setPalettePixel(x, y, index int) {
+	if x < 0 || y < 0 || x >= im.w || y >= im.h {
+		return
+	}
+	im.pixels[y*im.w+x] = byte(index)
+}
+
+// setPixelNoBlend is gdImageSetPixel on a truecolor image without blending:
+// the pixel is stored as is (bounds checked).
+func (im *gdImage) setPixelNoBlend(x, y int, c int32) {
+	if x < 0 || y < 0 || x >= im.w || y >= im.h {
+		return
+	}
+	im.tpixels[y*im.w+x] = c
+}
 
 func gdGetAlpha(c int32) int { return int(c>>24) & 0x7F }
 func gdGetRed(c int32) int   { return int(c>>16) & 0xFF }

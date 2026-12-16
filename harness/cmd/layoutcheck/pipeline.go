@@ -233,7 +233,8 @@ func goDump(fixture string) string {
 	}
 	tree.StyleCfg = scfg
 	tree.Metrics = fm
-	tree.ResolveImage = imageResolver(protocol, host, basePath)
+	imgCache := newImageCache(pdompdf)
+	tree.ResolveImage = imageResolver(imgCache, protocol, host, basePath)
 	tree.AssignStyles(styles)
 	tree.DecorateAll()
 
@@ -245,7 +246,7 @@ func goDump(fixture string) string {
 	w, h := paper[2], paper[3]
 	tree.Frames[tree.Root].SetContainingBlock(nil, nil, &w, &h)
 	if renderMode {
-		return goRender(r, canvas, fm, protocol, host, basePath, opts.Raw)
+		return goRender(r, canvas, fm, protocol, host, basePath, opts.Raw, imgCache)
 	}
 	var out strings.Builder
 	pageNum := 0

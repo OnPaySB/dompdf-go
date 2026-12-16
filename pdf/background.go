@@ -7,9 +7,7 @@ package pdf
 import (
 	"bytes"
 	"image"
-	"image/color"
 	"image/gif"
-	"image/jpeg"
 	"math"
 )
 
@@ -32,8 +30,11 @@ func BackgroundTile(data []byte, typ string, orgW, orgH, imgW, imgH, bgW, bgH, b
 		src = gdCreateFromJPEG(data)
 	case "gif":
 		src = gdCreateFromGIF(data)
+	case "bmp":
+		src = gdCreateFromBMP(data)
+	case "webp":
+		src = gdCreateFromWebP(data)
 	default:
-		// bmp and webp (Helpers::imagecreatefrombmp, imagecreatefromwebp) are M14
 		return nil, false
 	}
 	if src == nil {
@@ -121,25 +122,72 @@ func gdCreateTrueColor(w, h int) *gdImage {
 	return &gdImage{w: w, h: h, trueColor: true, tpixels: make([]int32, w*h), transparent: -1, alphaBlending: true}
 }
 
-// gdCreateFromJPEG is imagecreatefromjpeg() through Go's JPEG decoder.
-func gdCreateFromJPEG(data []byte) *gdImage {
-	img, err := jpeg.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil
+// gifTable reads the GIF's colour table and transparent index as
+// gdImageCreateFromGifCtx keeps them: the palette entry of the transparent
+// color keeps its color (Go's gif reader zeroes it) and becomes the
+// transparent index.
+func gifTable(data []byte) (colors [256][3]byte, transparent int) {
+	transparent = -1
+	if len(data) < 13 {
+		return colors, transparent
 	}
-	b := img.Bounds()
-	im := gdCreateTrueColor(b.Dx(), b.Dy())
-	for y := 0; y < im.h; y++ {
-		for x := 0; x < im.w; x++ {
-			c := color.NRGBAModel.Convert(img.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA)
-			im.tpixels[y*im.w+x] = gdTrueColorAlpha(int(c.R), int(c.G), int(c.B), 0)
+	flags := int(data[10])
+	pos := 13
+	readTable := func(n int) {
+		for i := 0; i < n && pos+3 <= len(data); i++ {
+			colors[i] = [3]byte{data[pos], data[pos+1], data[pos+2]}
+			pos += 3
 		}
 	}
-	return im
+	if flags&0x80 != 0 {
+		readTable(2 << (flags & 7))
+	}
+	for pos < len(data) {
+		switch data[pos] {
+		case 0x3b: // trailer
+			return colors, transparent
+		case 0x21: // extension
+			pos++
+			if pos >= len(data) {
+				return colors, transparent
+			}
+			label := data[pos]
+			pos++
+			// data sub-blocks
+			for pos < len(data) {
+				n := int(data[pos])
+				pos++
+				if n == 0 {
+					break
+				}
+				if label == 0xf9 && n >= 4 && pos < len(data) && data[pos]&1 != 0 {
+					transparent = int(data[pos+3])
+				}
+				pos += n
+			}
+		case 0x2c: // image descriptor
+			if pos+10 > len(data) {
+				return colors, transparent
+			}
+			lflags := int(data[pos+9])
+			pos += 10
+			if lflags&0x80 != 0 {
+				colors = [256][3]byte{}
+				readTable(2 << (lflags & 7))
+			}
+			return colors, transparent
+		default:
+			return colors, transparent
+		}
+	}
+	return colors, transparent
 }
 
-// gdCreateFromGIF is imagecreatefromgif(): a palette image with the GIF's
-// transparent index.
+// gdCreateFromGIF is imagecreatefromgif(): a palette image as
+// gdImageCreateFromGifCtx builds it. The colormap is stored whole (256 slots,
+// zero beyond the file's table), colors are marked used per pixel and the
+// trailing unused ones are trimmed from colorsTotal, and the transparent
+// index sets both the transparent color and its palette alpha.
 func gdCreateFromGIF(data []byte) *gdImage {
 	img, err := gif.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -150,23 +198,158 @@ func gdCreateFromGIF(data []byte) *gdImage {
 		return nil
 	}
 	b := p.Bounds()
-	im := &gdImage{w: b.Dx(), h: b.Dy(), transparent: -1, alphaBlending: true}
-	im.pixels = make([]uint8, im.w*im.h)
-	for y := 0; y < im.h; y++ {
-		copy(im.pixels[y*im.w:(y+1)*im.w], p.Pix[y*p.Stride:y*p.Stride+im.w])
+	w, h := b.Dx(), b.Dy()
+	im := &gdImage{w: w, h: h, transparent: -1, alphaBlending: true}
+	im.pixels = make([]uint8, w*h)
+	for i := range im.open {
+		im.open[i] = 1
 	}
-	for i, c := range p.Palette {
-		if i >= 256 {
+	colors, transparent := gifTable(data)
+	for i := 0; i < 256; i++ {
+		im.red[i], im.green[i], im.blue[i] = int(colors[i][0]), int(colors[i][1]), int(colors[i][2])
+	}
+	// ReadImage: which colors are actually used
+	for y := 0; y < h; y++ {
+		copy(im.pixels[y*w:(y+1)*w], p.Pix[y*p.Stride:y*p.Stride+w])
+	}
+	for _, v := range im.pixels {
+		if im.open[v] != 0 {
+			im.open[v] = 0
+		}
+	}
+	// colorsTotal starts at gdMaxColors and the trailing open colors are
+	// trimmed
+	im.colorsTotal = 256
+	for i := im.colorsTotal - 1; i >= 0; i-- {
+		if im.open[i] != 0 {
+			im.colorsTotal--
+		} else {
 			break
 		}
-		r, g, bb, a := c.RGBA()
-		im.red[i], im.green[i], im.blue[i] = int(r>>8), int(g>>8), int(bb>>8)
-		if a == 0 {
-			im.transparent = i
+	}
+	if im.colorsTotal == 0 {
+		return nil
+	}
+	// gdImageColorTransparent
+	if transparent >= 0 && transparent < 256 {
+		im.transparent = transparent
+		im.alpha[transparent] = gdAlphaTransparent
+	}
+	return im
+}
+
+// pngBytes is imagepng() of any GD image (gdImagePngCtxEx): palette images
+// are remapped, packed to 1/2/4/8 bits and given a tRNS chunk as libpng
+// writes them; truecolor images go through png().
+func (im *gdImage) pngBytes() []byte {
+	if im.trueColor {
+		return im.png()
+	}
+
+	transparent := im.transparent
+	if transparent >= im.colorsTotal || (transparent >= 0 && im.open[transparent] != 0) {
+		transparent = -1
+	}
+	_ = transparent
+
+	mapping := make([]int, 256)
+	for i := range mapping {
+		mapping[i] = -1
+	}
+	colors := 0
+	for i := 0; i < im.colorsTotal; i++ {
+		if im.open[i] == 0 {
+			mapping[i] = colors
+			colors++
 		}
 	}
-	im.colorsTotal = len(p.Palette)
-	return im
+	if colors == 0 {
+		return nil
+	}
+	remap := colors < im.colorsTotal
+
+	var bitDepth int
+	switch {
+	case colors <= 2:
+		bitDepth = 1
+	case colors <= 4:
+		bitDepth = 2
+	case colors <= 16:
+		bitDepth = 4
+	default:
+		bitDepth = 8
+	}
+
+	var trns []byte
+	tc := 0
+	for i := 0; i < im.colorsTotal; i++ {
+		if im.open[i] == 0 && im.alpha[i] != gdAlphaOpaque {
+			tc++
+		}
+	}
+	if tc > 0 {
+		// (Semi-)transparent indexes come up from the bottom of the list of
+		// real colors; opaque indexes come down from the top
+		remap = true
+		j, k := 0, colors-1
+		transValues := make([]byte, tc)
+		for i := 0; i < im.colorsTotal; i++ {
+			if im.open[i] == 0 {
+				if im.alpha[i] != gdAlphaOpaque {
+					transValues[j] = 255 - byte((im.alpha[i]<<1)+(im.alpha[i]>>6))
+					mapping[i] = j
+					j++
+				} else {
+					mapping[i] = k
+					k--
+				}
+			}
+		}
+		trns = transValues
+	}
+
+	palette := make([]byte, colors*3)
+	for i := 0; i < im.colorsTotal; i++ {
+		if mapping[i] < 0 {
+			continue
+		}
+		palette[mapping[i]*3] = byte(im.red[i])
+		palette[mapping[i]*3+1] = byte(im.green[i])
+		palette[mapping[i]*3+2] = byte(im.blue[i])
+	}
+
+	rowBytes := (im.w*bitDepth + 7) / 8
+	rows := make([]byte, rowBytes*im.h)
+	for y := 0; y < im.h; y++ {
+		if remap {
+			for x := 0; x < im.w; x++ {
+				packPaletteSample(rows[y*rowBytes:], x, bitDepth, mapping[im.pixels[y*im.w+x]])
+			}
+		} else {
+			for x := 0; x < im.w; x++ {
+				packPaletteSample(rows[y*rowBytes:], x, bitDepth, int(im.pixels[y*im.w+x]))
+			}
+		}
+	}
+	return encodePNGPalette(im.w, im.h, bitDepth, rows, palette, trns)
+}
+
+// packPaletteSample packs one palette index into a tightly packed row.
+func packPaletteSample(row []byte, x, bitDepth, index int) {
+	switch bitDepth {
+	case 8:
+		row[x] = byte(index)
+	case 4:
+		if x%2 == 0 {
+			row[x/2] |= byte(index) << 4
+		} else {
+			row[x/2] |= byte(index) & 0xf
+		}
+	case 2:
+		row[x/4] |= byte(index&3) << (6 - 2*(x%4))
+	case 1:
+		row[x/8] |= byte(index&1) << (7 - x%8)
+	}
 }
 
 // truecolorPixel is gdImageGetTrueColorPixel (0 outside the image).
