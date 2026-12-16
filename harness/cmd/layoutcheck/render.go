@@ -18,6 +18,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -117,7 +118,7 @@ func phpRenderCalls(fixture string) string {
 				f := func(i int) float64 { v, _ := a[i].(float64); return v }
 				key, _ := a[1].(string)
 				png, _ := a[0].(string)
-				lines = append(lines, "cpdf addImagePng "+fontBase(key)+" "+fnums([]float64{f(2), f(3), f(4), f(5)})+" "+pixelHash(readTraceFile(traceDir, png)))
+				lines = append(lines, "cpdf addImagePng "+imageKey(key)+" "+fnums([]float64{f(2), f(3), f(4), f(5)})+" "+pixelHash(readTraceFile(traceDir, png)))
 			}
 			continue
 		}
@@ -306,6 +307,27 @@ func canonPHP(method string, a []any) string {
 	return method + " " + string(b)
 }
 
+// tempImageName matches the temporary file name of a data: or remote image:
+// PHP's tempnam on Windows (73D5.tmp), or Go's dompdf_img_ followed by one
+// random number (os.CreateTemp) or two (<pid>_<n>)
+var tempImageName = regexp.MustCompile(`^(?:[0-9A-Fa-f]+\.tmp|dompdf_img_\d+(?:_\d+)?)$`)
+
+// imageKey is a background image key without its directory and with the
+// temporary file name of a data: or remote image replaced by TMP. The key is
+// ca_<file>_ followed by dompdf's seven parts (bg_width, bg_height, img_w,
+// img_h, bg_x, bg_y, repeat), so only the file part between them is masked.
+func imageKey(key string) string {
+	base := fontBase(key)
+	parts := strings.Split(base, "_")
+	if len(parts) < 9 || parts[0] != "ca" {
+		return base
+	}
+	if !tempImageName.MatchString(strings.Join(parts[1:len(parts)-7], "_")) {
+		return base
+	}
+	return "ca_TMP_" + strings.Join(parts[len(parts)-7:], "_")
+}
+
 func fontBase(p string) string {
 	p = strings.ReplaceAll(p, "\\", "/")
 	if i := strings.LastIndex(p, "/"); i >= 0 {
@@ -409,7 +431,7 @@ func (r *recorder) CpdfAddImagePng(png []byte, key string, x, y, w, h float64) {
 		png = r.gd[key]
 	}
 	r.gd[key] = png
-	r.add("cpdf addImagePng " + fontBase(key) + " " + fnums([]float64{x, y, w, h}) + " " + pixelHash(png))
+	r.add("cpdf addImagePng " + imageKey(key) + " " + fnums([]float64{x, y, w, h}) + " " + pixelHash(png))
 }
 
 // traceDir is the trace directory of the fixture being compared.

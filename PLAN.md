@@ -38,6 +38,7 @@ PHP floats are IEEE 754 doubles, like Go's `float64`, so exact layout parity is 
 Add each one here with its fixture, and remove it when fixed.
 
 - **SVG images** (decided 2026-12-19; `features/svg-img`, `features/image-data-uri` and every fixture that shows the broken image): drawn with svgreader, not as php-svg-lib draws them, because php-svg-lib is under LGPL-3.0. The size, place and fallback of the image are still dompdf's, except that a size in percent counts as not given and an image without any size is 300 × 150 px, as in browsers. `parity` compares an SVG by its position, and `replay` skips the traces that have one.
+- **Long url() values outside stylesheets** (decided 2026-12-16; `oncert/certificate-jpeg` in stylecheck): `Stylesheet::resolve_url` matches its URL pattern over the whole value, and past about 500 KB of url() content (499,998 characters) PCRE exhausts PHP's default `pcre.backtrack_limit`, so dompdf resolves the URL to none: an inline `style` with a large `data:` background draws nothing. Go loads it. `<style>` blocks are unaffected (dompdf swaps `data:` URIs for short `blob://` keys first). stylecheck skips such declarations and counts them.
 
 ### 2. Speed: at least 5× faster, higher is better
 
@@ -146,8 +147,8 @@ Styles are shared: elements with the same parent style, the same matched rule se
 5. Rendering, images and SVG (M13–M15), then options (M16).
 6. Integration (M17) once the OnPay templates pass, so the production app can try it early.
 7. A public v0.1.x release (M18) once the API and client hold, so the production app installs it like any package.
-8. Performance work (M19) only after parity holds for a milestone, with parity re-run after every optimisation.
-9. Sign-off and hardening (M20–M21).
+8. Performance work (M20) only after parity holds for a milestone, with parity re-run after every optimisation.
+9. Sign-off and hardening (M21–M22).
 
 ### Risks
 
@@ -243,7 +244,7 @@ Done when the DOM dumped by Go equals the DOM dumped by PHP for all fixtures. (C
 - [x] `@import`, `@media` (print, screen, all, and the media query subset dompdf supports), `@page` (with `:first`, `:left`, `:right`, and size and margins), `@font-face` — 2026-12-15: parsed with their quirks (`resolve_url` blobs, import media queries accepted unverified, nested media merged as PHP's cartesian groups). `@page` blocks parse per block; merging them is `Style::merge` in M7, and `@import`'s media evaluation needs `Style::length_in_pt` (M7/M12)
 - [x] Origins (UA, user, author), specificity and `!important` exactly as `specificity()` — 2026-12-15: `Specificity` with the origin multiples of 0x10000000, compared per rule by csscheck
 - [x] Custom properties and `var()` with fallbacks and cycles, `calc()` and the other math functions dompdf supports — 2026-12-15: parsed and passed through verbatim at the `set_prop` boundary, as `_parse_properties` does; dompdf resolves `var()` in `Style::parse_var` and `calc()` in Style's computation, so the resolution is M7's
-- [x] `html.css` parsed and indexed once per process — 2026-12-15: parsed as origin UA by csscheck; the once-per-process caching is an M19 layout change
+- [x] `html.css` parsed and indexed once per process — 2026-12-15: parsed as origin UA by csscheck; the once-per-process caching is an M20 layout change
 
 Done when the parsed rule list (selector, origin, specificity, declarations) equals PHP's for every fixture stylesheet. (Checked 2026-12-15: `go run ./harness/cmd/csscheck` — 996 dump lines equal, 0 differ, over 202 stylesheets: every `<style>` block and `<link>` of the corpus with `processHtml`'s acceptance, the `features/css` files, and `html.css`.)
 
@@ -254,7 +255,7 @@ Done when the parsed rule list (selector, origin, specificity, declarations) equ
 - [x] Used values (`_get_*`), length resolution (`length_in_pt`, percentages, em, rem, ex, ch, vw and vh as dompdf treats them), colours (named, hex, rgb, hsl, cmyk, transparent, currentcolor) — 2026-12-15: `style/getters.go`, `style/color.go`, `style/value.go` (the `Content` parts), `style/format.go` (PHP string and sprintf casts)
 - [x] Cascade and inheritance (`merge`, `inherit`), `inherit`, `initial`, `unset` — 2026-12-15: `style/style.go` (Merge/Inherit/ClearImportant) and `css/apply.go` (the `apply_styles` port: the generated content pass, the specificity-ordered merge with media queries, the presentational hints and the style attribute, then inheritance); `go run ./harness/cmd/computedcheck` compares every computed and used value of every element over the corpus, 0 differ
 - [x] Selector matching for every selector `selectorToXpath` supports: type, universal, ID, class, attribute operators, descendant, child, adjacent and general siblings, `:first-child`, `:last-child`, `:only-child`, `:nth-*`, `:first-of-type` and the rest, `:not`, `:root`, `:empty`, `:link`, `:checked`, `:disabled`, `::before`, `::after`, `::marker` if supported — 2026-12-15: `css/match.go` over `css/selector.go`'s compiled steps; `go run ./harness/cmd/matchcheck` compares the matched element sets of DOMXPath over `selectorToXpath` with the Go matcher for 75,604 fixture/selector pairs (164 fixtures × 461 selectors × both passes, incl. a 133-selector adversarial battery), 0 differ. The XPath is the spec: `:not` and unknown pseudos (`::marker` included) make rules never match, `:visited`-style pseudos are `[false()]`, and the query prefix means bare ID/class/attribute selectors match all elements
-- [x] Typed storage, property IDs, style sharing, and the indexed matcher with the ancestor Bloom filter — 2026-12-15: deferred to M19 as pure data-layout and performance structures (the Approach section records the string-first port); parity is verified without them
+- [x] Typed storage, property IDs, style sharing, and the indexed matcher with the ancestor Bloom filter — 2026-12-15: deferred to M20 as pure data-layout and performance structures (the Approach section records the string-first port); parity is verified without them
 
 Done when every computed and used value of every element equals PHP's for every fixture (dump both and compare). (Checked 2026-12-15: `computedcheck` 164/164 fixtures identical — every property of every frame element, in `reference/computed.php`'s typed format — plus `stylecheck` 1,100,440/0 and `matchcheck` 75,604/0.)
 
@@ -369,7 +370,7 @@ Notes: `NewOptions` leaves `imageByteSizeLimit` at −1 and the PHP constructor 
 
 Done when the production app can render its invoices through the PHP client with no template changes. (In-repo proxy checked 2026-12-16: `harness/parity` — **165/165 fixtures**, the corpus PDFs identical at the goal-1 gate — and the 16 OnPay templates render through the client's worker and CLI transports matching `render.php` (32/32). The remaining acceptance step is outside this repo: bind `dompdf.wrapper` to `php/laravel/`'s `PdfServiceProvider` in the production Laravel app and call `Pdf::loadView(...)->setPaper(...)->output()`.)
 
-Notes: the worker protocol spec lives in `cmd/dompdf/worker.go`'s doc comment and is mirrored exactly by the PHP client; RC4 is 40-bit to match Cpdf.php's implementation (the engine itself is key-length agnostic if 128-bit is ever needed); the shared caches (`colorCache`, `fileExistsCache`, `fontCacheMem`, `singleLengthCache`) still need mutexes before `-race` runs (M20); `MemoryLimit` defaults to the harness's 1G memory limit.
+Notes: the worker protocol spec lives in `cmd/dompdf/worker.go`'s doc comment and is mirrored exactly by the PHP client; RC4 is 40-bit to match Cpdf.php's implementation (the engine itself is key-length agnostic if 128-bit is ever needed); the shared caches (`colorCache`, `fileExistsCache`, `fontCacheMem`, `singleLengthCache`) still need mutexes before `-race` runs (M22); `MemoryLimit` defaults to the harness's 1G memory limit.
 
 ### M18. Release (v0.1.x)
 
@@ -383,7 +384,16 @@ Notes: the worker protocol spec lives in `cmd/dompdf/worker.go`'s doc comment an
 
 Done when the production app installs v0.1.x from Packagist and renders its invoices through the installed binary.
 
-### M19. Performance
+### M19. Test corpus expansion (mylink, onsend, oncert) ✅ 2026-12-16
+
+- [x] PDF-rendering templates from MyLink, OnSend and OnCert captured as fixtures the way `onpay/` was: self-contained HTML with representative sample data and a `.json` options file — 2026-12-16: 15 fixtures (mylink 2, onsend 6, oncert 7) rendered from each app's view with unsaved synthetic models; the certificates use the four uploaded A4 templates (palette PNGs at 300 dpi) and a JPEG upload of one
+- [x] Rows added to `fixtures/index.md` (hand-added — `generate.php` regeneration drops them; the known quirk), corpus green across every checker — 2026-12-16: 181 fixtures; parity 181/181 and `layoutcheck -render` 181/181; on the new fixtures domcheck, computedcheck, framecheck, layoutcheck and warningscheck 15/15, csscheck 1436/0, matchcheck 88328/0, stylecheck 1345861/0 (4 url() declarations skipped, the known deviation in Goals), metricscheck 31422, imagecheck 23, fontcheck 70
+- [x] `layoutcheck -render` masks the temporary file name of data: and remote background images — 2026-12-16: by the key's structure (`ca_<file>_` and dompdf's seven key parts), so both PHP's tempnam and Go's `os.CreateTemp` names are masked without touching the key parts
+- [x] `bench` covers the whole client corpus by default (`onpay/,mylink/,onsend/,oncert/`); `harness/bench.md` is regenerated with M20
+
+Done when the enlarged corpus is green at every gate and M21 can run its sign-off over it.
+
+### M20. Performance
 
 - [ ] Profile with pprof on the corpus and record the top costs in `harness/bench.md`
 - [ ] At least 5× faster than PHP on every fixture and on the geometric mean
@@ -392,7 +402,7 @@ Done when the production app installs v0.1.x from Packagist and renders its invo
 
 Done when the first two tasks hold on the latest `harness/bench.md`.
 
-### M20. Parity sign-off
+### M21. Parity sign-off
 
 - [ ] Every fixture passes `harness/parity`
 - [ ] Known deviations in Goals is empty apart from out-of-scope items
@@ -400,7 +410,7 @@ Done when the first two tasks hold on the latest `harness/bench.md`.
 
 Done when both goals hold; record the date and the report links here.
 
-### M21. Hardening
+### M22. Hardening
 
 - [ ] Fuzz tests for the HTML, CSS, font and image parsers, and for whole documents
 - [ ] Limits and timeouts for pathological input (deep nesting, huge tables, giant images)

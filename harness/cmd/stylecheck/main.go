@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -158,8 +159,12 @@ func main() {
 			diffs++
 		}
 	}
-	fmt.Printf("%d lines equal, %d differ, %d jobs (%d declarations, %d blocks, %d attr, %d crafted)\n",
+	fmt.Printf("%d lines equal, %d differ, %d jobs (%d declarations, %d blocks, %d attr, %d crafted)",
 		ok, failed, len(jobs), nDecl, nBlock, nAttr, nCrafted)
+	if pcreSkipped > 0 {
+		fmt.Printf("; %d declarations skipped (known deviation: url() over PHP's regex budget)", pcreSkipped)
+	}
+	fmt.Println()
 	if failed > 0 {
 		os.Exit(1)
 	}
@@ -598,6 +603,7 @@ func collectJobs(root string) []job {
 		blockIndex := 0
 		addBlocks := func(base string, blocks [][]decl) {
 			for _, ds := range blocks {
+				ds = withinPCREBudget(ds)
 				if len(ds) == 0 {
 					continue
 				}
@@ -832,4 +838,33 @@ func splitDeclList(s string) []string {
 
 func trimPHP(s string) string {
 	return strings.Trim(s, " \t\n\r\x00\x0B")
+}
+
+// phpURLBudget is the longest url() content Stylesheet::resolve_url matches
+// under PHP's default pcre.backtrack_limit (1,000,000); longer values resolve
+// to none in PHP but load in Go (PLAN.md, Known deviations).
+const phpURLBudget = 499998
+
+var (
+	urlContent  = regexp.MustCompile(`(?i)url\(\s*([^)]*)\)`)
+	pcreSkipped int
+)
+
+// withinPCREBudget drops declarations with a url() past phpURLBudget.
+func withinPCREBudget(ds []decl) []decl {
+	out := ds[:0:0]
+	for _, d := range ds {
+		over := false
+		for _, m := range urlContent.FindAllStringSubmatch(d.Value, -1) {
+			if len(m[1]) > phpURLBudget {
+				over = true
+			}
+		}
+		if over {
+			pcreSkipped++
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
 }
