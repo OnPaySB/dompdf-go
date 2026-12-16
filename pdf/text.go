@@ -117,6 +117,16 @@ func toWindows1252(s string) string {
 	return string(b)
 }
 
+// InWindows1252 reports whether the core fonts, which are used in that encoding, can show the text.
+func InWindows1252(s string) bool {
+	for _, r := range s {
+		if _, ok := cp1252High[r]; r >= 0x80 && (r < 0xA0 || r > 0xFF) && !ok {
+			return false
+		}
+	}
+	return true
+}
+
 var pdfEscaper = strings.NewReplacer(")", `\)`, "(", `\(`, `\`, `\\`, "\r", `\r`)
 
 // filterText converts text for a PDF string as Cpdf::filterText: to the current font's encoding when

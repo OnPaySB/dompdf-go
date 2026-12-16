@@ -29,12 +29,15 @@ PHP floats are IEEE 754 doubles, like Go's `float64`, so exact layout parity is 
 
 - `isPhpEnabled` (inline `<script type="text/php">` and `PhpEvaluator`): no PHP interpreter. Documented, and the option is rejected.
 - The legacy `dompdf_font_family_cache.php` font family importer and `phar://` URLs: both need PHP's interpreter or its phar support. The `installed-fonts.json` path is implemented.
+- Inputs that make PHP itself fatal (type errors in Style's `hr size` and array calc operands): there is no PHP output to compare against, so Go continues gracefully there instead.
 - PDFLib and GD backends: CPDF only.
 - Byte-identical files: object numbering, `/ID`, dates and compression bytes may differ.
 
 ### Known deviations
 
-None yet. Add each one here with its fixture, and remove it when fixed.
+Add each one here with its fixture, and remove it when fixed.
+
+- **SVG images** (decided 2026-12-19; `features/svg-img`, `features/image-data-uri` and every fixture that shows the broken image): drawn with svgreader, not as php-svg-lib draws them, because php-svg-lib is under LGPL-3.0. The size, place and fallback of the image are still dompdf's, except that a size in percent counts as not given and an image without any size is 300 × 150 px, as in browsers. `parity` compares an SVG by its position, and `replay` skips the traces that have one.
 
 ### 2. Speed: at least 5× faster, higher is better
 
@@ -335,12 +338,14 @@ Notes: `golang.org/x/image` (WebP) is the one new dependency; the stdlib `image/
 
 Done when the image fixtures pass parity, including palette and RGBA logos.
 
-### M15. SVG
+### M15. SVG ✅ 2026-12-19
 
-- [ ] SVG images drawn with `github.com/boxesandglue/svgreader` (BSD-3-Clause, standard library only), not a port of php-svg-lib, whose LGPL-3.0 licence would apply to the binary
-- [ ] SVG as `<img>` and as data URI
+- [x] SVG images drawn with `github.com/boxesandglue/svgreader` (BSD-3-Clause, standard library only) — 2026-12-19: chosen over a port of php-svg-lib, whose LGPL-3.0 licence would apply to the binary
+- [x] `svg/clean.go`: rewrites a file before svgreader reads it — 2026-12-19: resolves `<use>`, `<symbol>`, nested `<svg>`, gradient `href` and `preserveAspectRatio`, drops hidden elements, and refuses files past the limits on size, nesting, elements and stylesheet work. svgreader 0.0.10 loops forever on path data with a number after `Z`, so such a path ends there
+- [x] `svg/draw.go` and `pdf/form.go`: fonts, opacity, groups, gradients and soft masks for svgreader's hooks — 2026-12-19: an image is written once as a form XObject and placed wherever it is used; text uses the core fonts, or DejaVu for characters they don't have
+- [x] SVG as `<img>` and as data URI. dompdf draws nothing for SVG backgrounds and inline `<svg>`, and neither does dompdf-go
 
-Done when the SVG fixtures pass parity by position.
+Done when the SVG fixtures pass parity by position. (Checked 2026-12-19: the whole corpus; 29 SVG files compared with Chrome by eye; 22 hostile files and two minutes of fuzzing without a hang or a crash.)
 
 ### M16. Options and warnings (port of `Options.php`, `Helpers.php`)
 

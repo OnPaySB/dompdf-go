@@ -68,8 +68,8 @@ type Images interface {
 	ToPNG(file, typ string) string
 	// BrokenImage is the image drawn when a conversion fails.
 	BrokenImage() string
-	// DrawSVG draws an SVG file on the PDF.
-	DrawSVG(c *Cpdf, file string, x, y, w, h float64)
+	// DrawSVG draws an SVG file on the PDF, and reports false when it can't.
+	DrawSVG(c *Cpdf, file string, x, y, w, h float64) bool
 }
 
 // Canvas is a port of dompdf's Adapter\CPDF: the drawing API the renderer uses, with the origin at the top
@@ -280,7 +280,9 @@ func (c *Canvas) Image(img string, x, y, w, h float64) {
 	case "png":
 		c.pdf.AddPngFromFile(img, x, c.y(y)-h, w, h)
 	case "svg":
-		c.Images.DrawSVG(c.pdf, img, x, c.y(y)-h, w, h)
+		if !c.Images.DrawSVG(c.pdf, img, x, c.y(y)-h, w, h) {
+			c.Images.DrawSVG(c.pdf, c.Images.BrokenImage(), x, c.y(y)-h, w, h)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/onpaysb/dompdf-go/pdf"
+	"github.com/onpaysb/dompdf-go/svg"
 )
 
 // GDImages resolves image files for pdf.Canvas.Image, as
@@ -60,6 +61,7 @@ func (g *GDImages) BrokenImage() string {
 	return g.Cache.BrokenImage()
 }
 
-// DrawSVG will draw an SVG file on the PDF: M15.
-func (g *GDImages) DrawSVG(c *pdf.Cpdf, file string, x, y, w, h float64) {
+// DrawSVG draws an SVG file on the PDF, and reports false when it can't.
+func (g *GDImages) DrawSVG(c *pdf.Cpdf, file string, x, y, w, h float64) bool {
+	return svg.Draw(c, file, g.Cache.opts.RootDir()+"/lib/fonts", func() []byte { return ReadURL(file) }, x, y, w, h)
 }

@@ -22,7 +22,7 @@ dompdf-go is a Go port of dompdf 3.1.6. [PLAN.md](PLAN.md) holds the goals, the 
 - Packages mirror dompdf's areas; each package doc comment names the PHP files it ports.
 - Keep PHP names recognisable (`LineBox`, `Cellmap`, `getFontHeight` → `FontHeight`), so a reader can go from Go to PHP and back.
 - Performance comes from data layout (see Algorithms in PLAN.md), never from changing results. When an optimisation changes output, it's a parity bug.
-- Third-party Go modules: standard library and `golang.org/x/...` first. Anything else needs a note in PLAN.md with the reason.
+- Third-party Go modules: standard library and `golang.org/x/...` first. Anything else needs a note in PLAN.md with the reason. `github.com/boxesandglue/svgreader` is the only one.
 - Format with `gofmt`; `go vet ./...` and `go test ./...` must pass before ticking a task.
 - Don't write PHP-side changes into the consuming app from here.
 

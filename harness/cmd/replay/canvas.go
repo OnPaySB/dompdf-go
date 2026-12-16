@@ -61,8 +61,10 @@ type traceImages struct {
 func (t *traceImages) Type(string) string          { return t.typ }
 func (t *traceImages) ToPNG(string, string) string { return t.png }
 func (t *traceImages) BrokenImage() string         { t.typ = "svg"; return "" }
-func (t *traceImages) DrawSVG(*pdf.Cpdf, string, float64, float64, float64, float64) {
-	panic("SVG images aren't supported yet")
+
+// DrawSVG isn't reached: traces with an SVG are skipped, as SVG images aren't drawn the way dompdf does.
+func (t *traceImages) DrawSVG(*pdf.Cpdf, string, float64, float64, float64, float64) bool {
+	return true
 }
 
 // runCanvas calls a Canvas method. It returns the result of queries and of calls returning an ID.

@@ -207,8 +207,10 @@ func replay(dir string, verbose, compressed, canvas bool) (res result) {
 		var m string
 		json.Unmarshal(call[0], &m)
 		switch m {
-		case "addSvgFromFile", "setEncryption":
+		case "setEncryption":
 			return result{skip: m + " not supported yet"}
+		case "addSvgFromFile":
+			return result{skip: "SVG images aren't drawn the way dompdf does"}
 		}
 	}
 

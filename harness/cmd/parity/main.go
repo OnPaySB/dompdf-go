@@ -132,7 +132,8 @@ func normalize(path string) ([]pdfnorm.Line, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pdfnorm.Normalize(doc)
+	lines, err := pdfnorm.Normalize(doc)
+	return pdfnorm.CollapseSVG(lines), err
 }
 
 func firstLine(s string) string {
