@@ -13,6 +13,12 @@ use RuntimeException;
 class Installer
 {
     /**
+     * How the last install() got the binary: kept (already up to date), cache
+     * or download.
+     */
+    protected string|null $source = null;
+
+    /**
      * @param string|null $cacheDirectory where downloads are kept for the next install
      * @param Closure|null $fetch function (string $url): string, to download with another HTTP client
      */
@@ -28,6 +34,7 @@ class Installer
     public function install(string|null $platform = null): string
     {
         $platform ??= static::platform();
+        $this->source = null;
         if (Release::BINARIES === []) {
             throw new RuntimeException('This development version has no binaries to install. Build one with `go build ./cmd/dompdf` and set DOMPDF_GO_BIN to its path.');
         }
@@ -39,6 +46,8 @@ class Installer
 
         $path = Binary::directory() . DIRECTORY_SEPARATOR . Binary::name($platform);
         if ($this->matches($path, $expected)) {
+            $this->source = 'kept';
+
             return $path;
         }
 
@@ -46,6 +55,7 @@ class Installer
         $cached = $this->cacheDirectory === null ? null : $this->cacheDirectory . '/' . Release::VERSION . '/' . $asset;
         if ($cached !== null && $this->matches($cached, $expected)) {
             $this->write($path, (string) file_get_contents($cached));
+            $this->source = 'cache';
 
             return $path;
         }
@@ -57,6 +67,7 @@ class Installer
         }
 
         $this->write($path, $bytes);
+        $this->source = 'download';
         if ($cached !== null) {
             try {
                 $this->write($cached, $bytes);
@@ -66,6 +77,15 @@ class Installer
         }
 
         return $path;
+    }
+
+    /**
+     * How the last install() got the binary: kept, cache or download, or null
+     * when it failed.
+     */
+    public function source(): string|null
+    {
+        return $this->source;
     }
 
     /**

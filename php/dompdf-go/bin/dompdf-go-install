@@ -14,7 +14,10 @@ use Onpay\DompdfGo\Installer;
 require $GLOBALS['_composer_autoload_path'] ?? __DIR__ . '/../../../vendor/autoload.php';
 
 try {
-    echo 'The dompdf-go binary is installed at ' . (new Installer())->install($argv[1] ?? null) . PHP_EOL;
+    $installer = new Installer();
+    $path = $installer->install($argv[1] ?? null);
+
+    echo ($installer->source() === 'kept' ? 'The dompdf-go binary is already up to date at ' : 'The dompdf-go binary is installed at ') . $path . PHP_EOL;
 } catch (RuntimeException $e) {
     fwrite(STDERR, $e->getMessage() . PHP_EOL);
     exit(1);

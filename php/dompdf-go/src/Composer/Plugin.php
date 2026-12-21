@@ -8,6 +8,7 @@ use Composer\IO\IOInterface;
 use Composer\Plugin\PluginInterface;
 use Composer\Script\ScriptEvents;
 use Onpay\DompdfGo\Installer;
+use Onpay\DompdfGo\Release;
 use RuntimeException;
 use Throwable;
 
@@ -63,7 +64,18 @@ class Plugin implements EventSubscriberInterface, PluginInterface
 
         try {
             $path = $installer->install();
-            $this->io->write("dompdf-go: the binary is installed at {$path}", true, IOInterface::VERBOSE);
+            $how = match ($installer->source()) {
+                'download' => 'downloaded and verified',
+                'cache' => 'copied from the Composer cache',
+                default => null,
+            };
+
+            // An up-to-date binary is reported only in verbose mode, as it is on every install
+            if ($how === null) {
+                $this->io->write("dompdf-go: the binary is up to date at {$path}", true, IOInterface::VERBOSE);
+            } else {
+                $this->io->write(sprintf('<info>dompdf-go: the %s binary for %s is installed (%s)</info>', Release::VERSION, Installer::platform(), $how));
+            }
         } catch (Throwable $e) {
             if (filter_var(getenv('DOMPDF_GO_INSTALL_STRICT'), FILTER_VALIDATE_BOOL)) {
                 throw new RuntimeException('dompdf-go: ' . $e->getMessage(), 1, $e);
