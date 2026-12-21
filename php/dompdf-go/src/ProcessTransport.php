@@ -18,7 +18,7 @@ class ProcessTransport implements Transport
 
     public function __construct(string|null $binary = null, protected array $flags = [])
     {
-        $this->binary = $binary ?? (getenv('DOMPDF_GO_BIN') ?: 'dompdf');
+        $this->binary = Binary::locate($binary);
     }
 
     public function render(array $request): array

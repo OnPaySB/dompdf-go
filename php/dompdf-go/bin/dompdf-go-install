@@ -1,0 +1,21 @@
+#!/usr/bin/env php
+<?php
+
+/**
+ * Installs the dompdf-go binary of this package's release.
+ *
+ * Usage: vendor/bin/dompdf-go-install [platform]
+ *
+ * The platform is the current one by default, else a name such as linux-amd64.
+ */
+
+use Onpay\DompdfGo\Installer;
+
+require $GLOBALS['_composer_autoload_path'] ?? __DIR__ . '/../../../vendor/autoload.php';
+
+try {
+    echo 'The dompdf-go binary is installed at ' . (new Installer())->install($argv[1] ?? null) . PHP_EOL;
+} catch (RuntimeException $e) {
+    fwrite(STDERR, $e->getMessage() . PHP_EOL);
+    exit(1);
+}

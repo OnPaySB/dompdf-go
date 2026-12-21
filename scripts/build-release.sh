@@ -1,6 +1,7 @@
 #!/bin/sh
-# Release builds: cross-compiles cmd/dompdf for every supported target and
-# collects each build with the dompdf assets it needs at runtime.
+# Release builds: cross-compiles cmd/dompdf for every supported platform, with
+# the SHA-256 of each build in SHA256SUMS. These are the files of a GitHub
+# release; the dompdf assets the binary reads at runtime are in php/dompdf-go/lib.
 #
 #   VERSION=v0.1.0 ./scripts/build-release.sh [output-dir]
 #
@@ -9,49 +10,39 @@
 # build. Builds use -trimpath and -buildvcs=false, so the binaries depend only
 # on the sources and VERSION, not on the commit that holds them.
 #
-# Targets: linux/amd64, linux/arm64, windows/amd64, darwin/amd64, darwin/arm64.
-# Each target COMPILES; the output layout per target is:
-#
-#   out/<goos>-<goarch>/dompdf[.exe]     the binary
-#   out/<goos>-<goarch>/lib/...          the dompdf assets (html.css, fonts)
-#
-# The binary finds its installation next to the executable (or through
-# DOMPDF_GO_ROOT).
+# The output is dompdf-go-<goos>-<goarch>[.exe]. Next, pin the sums in the PHP
+# package with scripts/pin-binaries.php.
 set -e
 
 OUT=${1:-dist}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-ASSETS="$ROOT/reference/vendor/dompdf/dompdf"
 GO=${GO:-go}
 VERSION=${VERSION:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)}
 
 TARGETS="linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64"
 
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+rm -f "$OUT"/dompdf-go-* "$OUT/SHA256SUMS"
+cd "$ROOT"
+
 for target in $TARGETS; do
     goos=${target%/*}
     goarch=${target#*/}
-    name="$goos-$goarch"
-    bin=dompdf
+    name="dompdf-go-$goos-$goarch"
     if [ "$goos" = "windows" ]; then
-        bin=dompdf.exe
+        name="$name.exe"
     fi
 
     echo "== $name"
-    mkdir -p "$OUT/$name"
     CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch "$GO" build -trimpath -buildvcs=false \
         -ldflags "-s -w -X github.com/onpaysb/dompdf-go/internal/version.Version=$VERSION" \
-        -o "$OUT/$name/$bin" "$ROOT/cmd/dompdf"
-
-    # The runtime assets: the UA stylesheet and the bundled fonts
-    mkdir -p "$OUT/$name/lib/res" "$OUT/$name/lib/fonts"
-    cp "$ASSETS/lib/res/html.css" "$OUT/$name/lib/res/"
-    cp "$ASSETS/lib/fonts/"*.afm "$OUT/$name/lib/fonts/" 2>/dev/null || true
-    cp "$ASSETS/lib/fonts/installed-fonts.dist.json" "$OUT/$name/lib/fonts/"
+        -o "$OUT/$name" ./cmd/dompdf
 done
+
+cd "$OUT"
+sha256sum dompdf-go-* > SHA256SUMS
 
 echo
-echo "Release builds of $VERSION in $OUT/:"
-for target in $TARGETS; do
-    name="${target%/*}-${target#*/}"
-    ls -la "$OUT/$name" | sed -n '1,3p'
-done
+echo "Release builds of $VERSION in $OUT:"
+cat SHA256SUMS

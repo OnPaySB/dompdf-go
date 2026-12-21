@@ -5,3 +5,10 @@
 /dist/
 *.test
 *.prof
+/vendor/
+/composer.lock
+/php/dompdf-go/bin/dompdf-go
+/php/dompdf-go/bin/dompdf-go.exe
+/php/dompdf-go/lib/fonts/*.afm.json
+/php/dompdf-go/lib/fonts/*.ufm.json
+/php/dompdf-go/lib/fonts/installed-fonts.json

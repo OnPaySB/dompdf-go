@@ -42,7 +42,7 @@ class WorkerTransport implements Transport
 
     public function __construct(string|null $binary = null, array $flags = [], callable|null $resourceProvider = null)
     {
-        $this->binary = $binary ?? (getenv('DOMPDF_GO_BIN') ?: 'dompdf');
+        $this->binary = Binary::locate($binary);
         $this->flags = $flags;
         $this->resourceProvider = $resourceProvider;
         $this->start();

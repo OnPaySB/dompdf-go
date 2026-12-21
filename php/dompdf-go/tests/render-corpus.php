@@ -6,16 +6,16 @@
  * (reference/render.php) using the harness's normalised comparison
  * (go run ./harness/cmd/pdfdiff).
  *
- * Usage: php tests/render-corpus.php [--filter substr] [--transport worker|cli|both]
+ * Usage: php php/dompdf-go/tests/render-corpus.php [--filter substr] [--transport worker|cli|both]
  */
 
 namespace Onpay\DompdfGo\Tests;
 
-if (is_file(__DIR__ . '/../../vendor/autoload.php')) {
-    require __DIR__ . '/../../vendor/autoload.php';
+if (is_file(__DIR__ . '/../../../vendor/autoload.php')) {
+    require __DIR__ . '/../../../vendor/autoload.php';
 }
 
-foreach (['helpers', 'Transport', 'ProcessTransport', 'WorkerTransport', 'Options', 'Paper', 'Canvas', 'FontMetrics', 'Dompdf'] as $file) {
+foreach (['helpers', 'Installer', 'Binary', 'Transport', 'ProcessTransport', 'WorkerTransport', 'Options', 'Paper', 'Canvas', 'FontMetrics', 'Dompdf'] as $file) {
     require_once __DIR__ . "/../src/{$file}.php";
 }
 

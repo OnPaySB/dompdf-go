@@ -97,14 +97,14 @@ return [
     | Binary
     |--------------------------------------------------------------------------
     |
-    | The dompdf-go binary: its path (or its name on PATH), whether to keep
-    | a warm worker process instead of starting one per document, and extra
-    | flags such as --root, --font-dir or --memory-limit.
+    | The dompdf-go binary: its path (null for the one Composer installed),
+    | whether to keep a warm worker process instead of starting one per
+    | document, and extra flags such as --root, --font-dir or --memory-limit.
     |
     */
 
     'binary' => [
-        'path' => env('DOMPDF_GO_BIN', 'dompdf'),
+        'path' => env('DOMPDF_GO_BIN'),
         'worker' => env('DOMPDF_GO_WORKER', true),
         'flags' => [],
     ],

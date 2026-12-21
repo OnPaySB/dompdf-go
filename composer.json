@@ -1,0 +1,59 @@
+{
+    "name": "onpay/dompdf-go",
+    "description": "HTML to PDF for PHP and Laravel: the dompdf API and a drop-in replacement for barryvdh/laravel-dompdf, rendered by a Go port of dompdf.",
+    "keywords": [
+        "dompdf",
+        "html-to-pdf",
+        "laravel",
+        "pdf"
+    ],
+    "type": "composer-plugin",
+    "license": "LGPL-2.1-only",
+    "homepage": "https://github.com/onpaysb/dompdf-go",
+    "support": {
+        "issues": "https://github.com/onpaysb/dompdf-go/issues",
+        "source": "https://github.com/onpaysb/dompdf-go"
+    },
+    "require": {
+        "php": "^8.3",
+        "composer-plugin-api": "^2.0"
+    },
+    "require-dev": {
+        "illuminate/filesystem": "^13.0",
+        "illuminate/http": "^13.0",
+        "illuminate/support": "^13.0",
+        "illuminate/view": "^13.0"
+    },
+    "suggest": {
+        "illuminate/support": "For the Laravel service provider, the Pdf wrapper and the Pdf facade"
+    },
+    "conflict": {
+        "illuminate/support": "<13.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Onpay\\DompdfGo\\": "php/dompdf-go/src/",
+            "Onpay\\DompdfGo\\Laravel\\": "php/laravel/src/"
+        },
+        "files": [
+            "php/dompdf-go/src/helpers.php"
+        ]
+    },
+    "bin": [
+        "php/dompdf-go/bin/dompdf-go-install"
+    ],
+    "extra": {
+        "class": "Onpay\\DompdfGo\\Composer\\Plugin",
+        "laravel": {
+            "providers": [
+                "Onpay\\DompdfGo\\Laravel\\PdfServiceProvider"
+            ],
+            "aliases": {
+                "Pdf": "Onpay\\DompdfGo\\Laravel\\Facades\\Pdf"
+            }
+        }
+    },
+    "scripts": {
+        "test": "php php/dompdf-go/tests/render-corpus.php"
+    }
+}
