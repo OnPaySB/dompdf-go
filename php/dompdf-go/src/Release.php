@@ -11,7 +11,7 @@ class Release
     /**
      * The version of the binary.
      */
-    public const string VERSION = '0.1.0';
+    public const string VERSION = '0.1.1';
 
     /**
      * The GitHub repository whose releases hold the binaries.
@@ -25,10 +25,10 @@ class Release
      * @var array<string, string>
      */
     public const array BINARIES = [
-        'darwin-amd64' => '0c10150e3cd3fbee15b0c3cc425d451b31e9b50b4c95b938f85aaa8ab770801e',
-        'darwin-arm64' => '36f96a35f2a1ebfface2cfbebac49ae09cb7e5a0950daee4f64d6fc4c2926b68',
-        'linux-amd64' => 'a13e1085e81d6881cb859aff0c04243debb77bd05bc712b8bd8928f1584f1a90',
-        'linux-arm64' => 'f8bbb60c0bf9377c292a2ff5bca430afdc0d80d41cd3753746c0b8037f300f75',
-        'windows-amd64' => 'c7a06148aa84e65c21881f21a2f1b5f9f1cdb3f45361f049ece09c6ef5825a5f',
+        'darwin-amd64' => '7ef9def6f32234609ce8ac2e7bbc9e5c24286fb4107db95de5ed8ae3a34b18ed',
+        'darwin-arm64' => '3862fa943ba3024a0dbd59f9af61266c4db819aed8b8277ab57fcdc17e2e2fdd',
+        'linux-amd64' => 'cd289e377b3cd2289ffe0621428218f82beaa9c71fbfb20ca2082d369db8977a',
+        'linux-arm64' => 'e6f598e4a71f182da74fe857c1176f6f0a337b3167e033e46d31823c8fb7e77c',
+        'windows-amd64' => '4ec808e648e0c778a8e40e35c75a3bdf6d0689e379d2da54f6a0ea26ff7dd743',
     ];
 }
