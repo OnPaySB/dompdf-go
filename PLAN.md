@@ -146,7 +146,7 @@ Styles are shared: elements with the same parent style, the same matched rule se
 4. Frames and layout (M8–M12) in dompdf's order: block and inline, then floats and positioning, tables, then pagination. The OnPay templates should pass by the end of M11.
 5. Rendering, images and SVG (M13–M15), then options (M16).
 6. Integration (M17) once the OnPay templates pass, so the production app can try it early.
-7. A public v0.1.x release (M18) once the API and client hold, so the production app installs it like any package.
+7. A public v0.1.x release (M18) once the API and client hold, so apps can replace dompdf/dompdf and barryvdh/laravel-dompdf with it like any package.
 8. Performance work (M20) only after parity holds for a milestone, with parity re-run after every optimisation.
 9. Sign-off and hardening (M21–M22).
 
@@ -381,9 +381,9 @@ Notes: the worker protocol spec lives in `cmd/dompdf/worker.go`'s doc comment an
 - [x] README for users, `CHANGELOG.md` and `THIRD-PARTY-NOTICES` — 2026-12-19: the CLI, Go and PHP examples were run; the notices include the Mozilla and W3C parts of `html.css`
 - [x] Release steps: build at the tag's version, pin the hashes, commit, tag, GitHub release with the binaries and `THIRD-PARTY-NOTICES` — 2026-12-21: v0.1.0 built with `VERSION=v0.1.0 scripts/build-release.sh`, pinned with `scripts/pin-binaries.php`, tagged (annotated) and released on GitHub with the five binaries, `SHA256SUMS` and `THIRD-PARTY-NOTICES`; checked by installing from Packagist in another Laravel 13 app: both binaries downloaded and verified, and an invoice rendered on Linux
 - [x] Pre-publish audit of the history: phone numbers and the IC number masked, placeholder names, no local paths — 2026-12-19: every commit searched, including images and QR codes
-- [ ] v0.1.0 published and installed in the production app
+- [ ] v0.1.x installed in production apps
 
-Done when the production app installs v0.1.x from Packagist and renders its invoices through the installed binary.
+Done when a production app installs v0.1.x from Packagist and renders its PDFs through the installed binary.
 
 ### M19. Test corpus expansion (mylink, onsend, oncert) ✅ 2026-12-16
 
