@@ -378,8 +378,9 @@ Notes: the worker protocol spec lives in `cmd/dompdf/worker.go`'s doc comment an
 - [x] Runtime assets in the Composer package, shared by every platform: `html.css`, `broken_image.svg`, the core-font AFM files, the DejaVu TTF and UFM files and `installed-fonts.dist.json`, which the binary finds from its own path; release builds are bare binaries — 2026-12-19: `php/dompdf-go/lib`, beside the `bin` directory the installer writes to; `scripts/build-release.sh` builds `dompdf-go-<os>-<arch>` files with `SHA256SUMS`
 - [ ] Composer package at the repository root: `composer.json` with the PHP code under `php/` (`php/dompdf-go/` core, `php/laravel/` Laravel layer), `export-ignore` for the Go sources, fixtures, harness, reference and the PHP tests; published on Packagist
 - [x] Binary installer as a Composer plugin with a `vendor/bin` fallback: the GitHub release asset of the current platform (others on request: `vendor/bin/dompdf-go-install linux-amd64`), SHA-256 pinned per release, a download-URL override for mirrors — 2026-12-19: `Installer`, `Binary`, `Release` (written by `scripts/pin-binaries.php`) and `Composer\Plugin`; a failed download is a warning, or an error with `DOMPDF_GO_INSTALL_STRICT=1`
-- [ ] Release steps: build at the tag's version, pin the hashes, commit, tag, GitHub release with the binaries
-- [ ] Pre-publish audit of the history: phone numbers and the IC number masked, placeholder names, no local paths
+- [x] README for users, `CHANGELOG.md` and `THIRD-PARTY-NOTICES` — 2026-12-19: the CLI, Go and PHP examples were run; the notices include the Mozilla and W3C parts of `html.css`
+- [ ] Release steps: build at the tag's version, pin the hashes, commit, tag, GitHub release with the binaries and `THIRD-PARTY-NOTICES`
+- [x] Pre-publish audit of the history: phone numbers and the IC number masked, placeholder names, no local paths — 2026-12-19: every commit searched, including images and QR codes
 - [ ] v0.1.0 published and installed in the production app
 
 Done when the production app installs v0.1.x from Packagist and renders its invoices through the installed binary.
