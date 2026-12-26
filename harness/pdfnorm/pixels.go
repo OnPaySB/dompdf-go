@@ -29,6 +29,15 @@ func (n *normalizer) pixelText(s *pdfread.Stream) (string, bool) {
 	}
 	if sm, ok := n.doc.Resolve(s.Dict["SMask"]).(*pdfread.Stream); ok {
 		alpha, aw, ah, ok := n.imageRGB(sm)
+		if ok && aw == 1 && ah == 1 && (w != 1 || h != 1) {
+			// a soft mask is mapped onto the image's unit square: one pixel
+			// covers the whole image
+			full := make([]byte, 0, w*h*3)
+			for i := 0; i < w*h; i++ {
+				full = append(full, alpha[0], alpha[1], alpha[2])
+			}
+			alpha, aw, ah = full, w, h
+		}
 		if !ok || aw != w || ah != h {
 			return "", false
 		}

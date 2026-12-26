@@ -157,7 +157,7 @@ func (c *Cpdf) AddPngFromFile(file string, x, y, w, h float64) {
 	}
 	// Opaque PNGs go in as they are, skipping the GD round trip: same pixels
 	// (see directPNG), not dompdf's objects
-	if DirectPNG && directPNGCached(data) {
+	if ImageShortcuts && directPNGCached(data) {
 		c.addPngFromBuf(data, file, x, y, w, h, false, false)
 		return
 	}
@@ -238,7 +238,7 @@ func (c *Cpdf) addImagePngAlpha(data []byte, file string, x, y, w, h float64, co
 
 	alphaName, plainName := c.tempImageName(), c.tempImageName()
 	c.imageAlphaList[file] = [2]string{alphaName, plainName}
-	c.addPngFromBuf(encodePNG(img.w, img.h, 0, alpha, nil), alphaName, x, y, w, h, true, false)
+	c.addPngFromBuf(maskPNG(img.w, img.h, alpha), alphaName, x, y, w, h, true, false)
 	c.addPngFromBuf(truecolorPNG(img.w, img.h, plain, -1), plainName, x, y, w, h, false, true)
 }
 
@@ -437,10 +437,11 @@ func jpegSize(d []byte) (w, h, channels int, ok bool) {
 	return 0, 0, 0, false
 }
 
-// DirectPNG turns on the embedding of opaque PNGs with their own data (see
-// directPNG); it is on by default. The replay gate turns it off to check
-// Cpdf's own image objects byte for byte.
-var DirectPNG = true
+// ImageShortcuts turns on the image paths that leave Cpdf's objects for the
+// same pixels: opaque PNGs embedded with their own data (directPNG) and
+// uniform soft masks written as one pixel (maskPNG). On by default; the
+// replay gate turns it off to check Cpdf's own image objects byte for byte.
+var ImageShortcuts = true
 
 // directVerdicts caches directPNG per content across documents, so a warm
 // worker validates each logo once. The entries are tiny; the map is dropped
@@ -459,6 +460,11 @@ type directKey struct {
 }
 
 func directPNGCached(data []byte) bool {
+	// most PNGs that do not qualify say so in their header or chunk list:
+	// skip hashing them
+	if !directPNGPossible(data) {
+		return false
+	}
 	h := fnv.New64a()
 	h.Write(data)
 	key := directKey{hash: h.Sum64(), size: len(data)}
@@ -472,4 +478,26 @@ func directPNGCached(data []byte) bool {
 	}
 	directVerdicts.Store(key, v)
 	return v
+}
+
+// maskPNG encodes the soft-mask plane. A uniform mask (an RGBA image whose
+// every pixel is opaque gives 254 everywhere, Cpdf's 7-bit alpha) is written
+// as a single pixel of that value: PDF maps a soft mask onto the image's unit
+// square whatever its dimensions, so it renders identically to the full-size
+// plane, without building or deflating it. Cpdf writes the full plane.
+func maskPNG(w, h int, alpha []byte) []byte {
+	if ImageShortcuts && len(alpha) > 0 {
+		v := alpha[0]
+		uniform := true
+		for _, a := range alpha {
+			if a != v {
+				uniform = false
+				break
+			}
+		}
+		if uniform {
+			return encodePNG(1, 1, 0, alpha[:1], nil)
+		}
+	}
+	return encodePNG(w, h, 0, alpha, nil)
 }

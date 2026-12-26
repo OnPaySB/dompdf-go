@@ -429,3 +429,30 @@ func directPNG(data []byte) bool {
 	}
 	return true
 }
+
+// directPNGPossible is directPNG's cheap first look: the header's colour
+// type, bit depth and interlacing, and the chunk list for tRNS, without
+// checksums or inflating. False means directPNG would be false too.
+func directPNGPossible(data []byte) bool {
+	if len(data) < 33 || string(data[:8]) != "\x89PNG\r\n\x1a\n" || string(data[12:16]) != "IHDR" {
+		return false
+	}
+	depth, colorType, interlace := data[24], data[25], data[28]
+	if depth > 8 || interlace != 0 || colorType != 0 && colorType != 2 && colorType != 3 {
+		return false
+	}
+	for p := 8; p+8 <= len(data); {
+		n := int(binary.BigEndian.Uint32(data[p:]))
+		switch string(data[p+4 : p+8]) {
+		case "tRNS":
+			return false
+		case "IDAT", "IEND":
+			return true // tRNS must come before IDAT
+		}
+		if n < 0 || n > len(data)-p-12 {
+			return false
+		}
+		p += n + 12
+	}
+	return false
+}
