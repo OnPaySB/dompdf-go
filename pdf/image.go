@@ -164,12 +164,22 @@ func (c *Cpdf) AddPngFromFile(file string, x, y, w, h float64) {
 	bitDepth, colorType := data[24], data[25]
 	isAlpha := colorType == 4 || colorType == 6 || colorType == 3 && bitDepth != 4
 	if isAlpha {
-		c.addImagePngAlpha(data, file, x, y, w, h, int(colorType))
+		c.addImagePngAlpha(data, file, x, y, w, h)
 		return
 	}
+	conv := convCache.get(data, convertPlainPNG)
+	if conv == nil {
+		return
+	}
+	c.addPngFromBuf(conv.plain, file, x, y, w, h, false, false)
+}
+
+// convertPlainPNG is the GD round trip of addImagePng for a PNG without an
+// alpha channel: decode, fill, copy and encode again.
+func convertPlainPNG(data []byte) *pngConverted {
 	src := gdCreateFromPNG(data)
 	if src == nil {
-		return
+		return nil
 	}
 	n := src.w * src.h
 	pix := make([]int32, n)
@@ -190,7 +200,7 @@ func (c *Cpdf) AddPngFromFile(file string, x, y, w, h float64) {
 		pix[i] = fill
 	}
 	src.copyTo(pix)
-	c.addPngFromBuf(truecolorPNG(src.w, src.h, pix, transparent), file, x, y, w, h, false, false)
+	return &pngConverted{plain: truecolorPNG(src.w, src.h, pix, transparent)}
 }
 
 func (c *Cpdf) tempImageName() string {
@@ -198,12 +208,26 @@ func (c *Cpdf) tempImageName() string {
 	return c.tmp + "/cpdf_img_" + strconv.Itoa(c.tempImages) + ".png"
 }
 
-func (c *Cpdf) addImagePngAlpha(data []byte, file string, x, y, w, h float64, colorType int) {
-	img := gdCreateFromPNG(data)
-	if img == nil {
+func (c *Cpdf) addImagePngAlpha(data []byte, file string, x, y, w, h float64) {
+	conv := convCache.get(data, splitAlphaPNG)
+	if conv == nil {
 		return
 	}
-	eightBit := colorType&4 != 4
+
+	alphaName, plainName := c.tempImageName(), c.tempImageName()
+	c.imageAlphaList[file] = [2]string{alphaName, plainName}
+	c.addPngFromBuf(conv.mask, alphaName, x, y, w, h, true, false)
+	c.addPngFromBuf(conv.plain, plainName, x, y, w, h, false, true)
+}
+
+// splitAlphaPNG is the conversion of addImagePngAlpha: the soft-mask and
+// colour planes of a PNG with an alpha channel or a palette.
+func splitAlphaPNG(data []byte) *pngConverted {
+	img := gdCreateFromPNG(data)
+	if img == nil {
+		return nil
+	}
+	eightBit := data[25]&4 != 4 // the header's colour type
 	n := img.w * img.h
 	alpha := make([]byte, n)
 	// Cpdf caches the opaque colours by "$r$g$b" without separators, so (12, 40, 200) and (124, 0, 200) share a
@@ -234,10 +258,7 @@ func (c *Cpdf) addImagePngAlpha(data []byte, file string, x, y, w, h float64, co
 	plain := make([]int32, n) // imagecreatetruecolor: opaque black
 	img.copyTo(plain)
 
-	alphaName, plainName := c.tempImageName(), c.tempImageName()
-	c.imageAlphaList[file] = [2]string{alphaName, plainName}
-	c.addPngFromBuf(maskPNG(img.w, img.h, alpha), alphaName, x, y, w, h, true, false)
-	c.addPngFromBuf(truecolorPNG(img.w, img.h, plain, -1), plainName, x, y, w, h, false, true)
+	return &pngConverted{mask: maskPNG(img.w, img.h, alpha), plain: truecolorPNG(img.w, img.h, plain, -1)}
 }
 
 // addPngFromBuf adds a PNG from memory under the key file, as Cpdf::addPngFromBuf. With isMask set it's only
