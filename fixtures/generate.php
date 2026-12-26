@@ -294,6 +294,7 @@ $onpay = [
     'invoice-noimg' => 'user sale invoice without logo',
     'invoice-long' => 'user sale invoice with 60 product rows (4 pages)',
     'invoice-10pages' => 'invoice-long with its product rows repeated to 200 (10 pages, derived in generate.php)',
+    'invoice-40pages' => 'invoice-long with its product rows repeated to 895 (40 pages, derived in generate.php; the scaling probe for per-page cost)',
     'invoice-manager' => 'manager sale invoice (`manager.admin.sales.invoice`)',
     'ticket' => 'participant ticket with QR code (`user.participant.ticket_pdf`)',
     'commission-invoice-affiliate' => 'affiliate commission invoice',
@@ -306,20 +307,22 @@ $onpay = [
     'courier-posmy-thermal' => 'Pos Malaysia airway bill, A6 thermal',
     'courier-dhlec' => 'DHL eCommerce 4×6 label (synthetic PNG label)',
 ];
-// invoice-10pages: invoice-long's 60 product rows cycled to 200, then its spacer row
+// invoice-10pages/-40pages: invoice-long's 60 product rows cycled to 200/895, then its spacer row
 $long = file_get_contents(__DIR__ . '/onpay/invoice-long.html');
 $p = strpos($long, 'class="products"');
 $a = strpos($long, '<tbody>', $p) + strlen('<tbody>');
 $b = strpos($long, '</tbody>', $a);
 preg_match_all('#\s*<tr>.*?</tr>#s', substr($long, $a, $b - $a), $m);
 $products = array_slice($m[0], 0, 60);
-$rows = '';
-for ($i = 0; $i < 200; $i++) {
-    $rows .= $products[$i % 60];
+foreach (['invoice-10pages' => 200, 'invoice-40pages' => 895] as $name => $count) {
+    $rows = '';
+    for ($i = 0; $i < $count; $i++) {
+        $rows .= $products[$i % 60];
+    }
+    $rows .= $m[0][60] . "\n            ";
+    file_put_contents(__DIR__ . "/onpay/$name.html", substr($long, 0, $a) . $rows . substr($long, $b));
+    copy(__DIR__ . '/onpay/invoice-long.json', __DIR__ . "/onpay/$name.json");
 }
-$rows .= $m[0][60] . "\n            ";
-file_put_contents(__DIR__ . '/onpay/invoice-10pages.html', substr($long, 0, $a) . $rows . substr($long, $b));
-copy(__DIR__ . '/onpay/invoice-long.json', __DIR__ . '/onpay/invoice-10pages.json');
 
 foreach ($onpay as $n => $d) {
     $index .= "| `onpay/$n` | $d |\n";

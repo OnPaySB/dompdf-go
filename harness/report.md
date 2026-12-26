@@ -1,6 +1,6 @@
 # Parity report
 
-Generated 2026-12-19 15:58 by `go run ./harness/cmd/parity`. 181 of 181 fixtures pass.
+Generated 2026-12-26 10:14 by `go run ./harness/cmd/parity`. 182 of 182 fixtures pass.
 
 | Fixture                                                               | Status | Note        |
 | --------------------------------------------------------------------- | ------ | ----------- |
@@ -173,6 +173,7 @@ Generated 2026-12-19 15:58 by `go run ./harness/cmd/parity`. 181 of 181 fixtures
 | `fixtures/onpay/courier-posmy-a4.html`                                | pass   | 533 lines   |
 | `fixtures/onpay/courier-posmy-thermal.html`                           | pass   | 255 lines   |
 | `fixtures/onpay/invoice-10pages.html`                                 | pass   | 12992 lines |
+| `fixtures/onpay/invoice-40pages.html`                                 | pass   | 56717 lines |
 | `fixtures/onpay/invoice-long.html`                                    | pass   | 4260 lines  |
 | `fixtures/onpay/invoice-manager.html`                                 | pass   | 630 lines   |
 | `fixtures/onpay/invoice-noimg.html`                                   | pass   | 539 lines   |
