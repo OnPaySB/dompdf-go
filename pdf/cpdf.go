@@ -115,6 +115,7 @@ type Cpdf struct {
 	numImages      int
 	imagelist      map[string]imageEntry
 	imageAlphaList map[string][2]string
+	tempImages     int               // temp image names given out
 	formLabels     map[string]string // form XObjects by key
 	dicts          map[string]int    // object IDs of shared dictionaries
 

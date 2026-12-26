@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"strings"
+	"sync"
 )
 
 // FontStyle is the @font-face style array FontMetrics::registerFont takes: family, weight and style.
@@ -108,14 +109,14 @@ func (m *Metrics) RegisterFont(style FontStyle, remoteFile string) bool {
 	return true
 }
 
-var fileExistsCache = map[string]bool{}
+var fileExistsCache sync.Map // path -> bool
 
 func fileExists(p string) bool {
-	if v, ok := fileExistsCache[p]; ok {
-		return v
+	if v, ok := fileExistsCache.Load(p); ok {
+		return v.(bool)
 	}
 	_, err := os.Stat(p)
-	fileExistsCache[p] = err == nil
+	fileExistsCache.Store(p, err == nil)
 	return err == nil
 }
 

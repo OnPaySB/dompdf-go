@@ -193,11 +193,9 @@ func (c *Cpdf) AddPngFromFile(file string, x, y, w, h float64) {
 	c.addPngFromBuf(truecolorPNG(src.w, src.h, pix, transparent), file, x, y, w, h, false, false)
 }
 
-var tempImageSeq int
-
 func (c *Cpdf) tempImageName() string {
-	tempImageSeq++
-	return c.tmp + "/cpdf_img_" + strconv.Itoa(tempImageSeq) + ".png"
+	c.tempImages++
+	return c.tmp + "/cpdf_img_" + strconv.Itoa(c.tempImages) + ".png"
 }
 
 func (c *Cpdf) addImagePngAlpha(data []byte, file string, x, y, w, h float64, colorType int) {

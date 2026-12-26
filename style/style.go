@@ -56,6 +56,32 @@ type Config struct {
 	// the stylesheet records those when the declaration is parsed (as PHP does
 	// in _parse_properties), so its apply-time re-parse stays quiet.
 	Silent bool
+
+	// lengths is the static cache of Style::single_length_in_pt, kept per
+	// document: a rem length also depends on the root font size, which is not
+	// part of the key.
+	lengths map[lengthKey]*float64
+}
+
+// lengthKey is a length declaration and what it is resolved against.
+type lengthKey struct {
+	l                  string
+	dpi, ref, fontSize float64
+}
+
+// Silenced returns a copy of the config with Silent set. The copy shares the
+// length cache.
+func (c *Config) Silenced() *Config {
+	c.initLengths()
+	cfg := *c
+	cfg.Silent = true
+	return &cfg
+}
+
+func (c *Config) initLengths() {
+	if c.lengths == nil {
+		c.lengths = map[lengthKey]*float64{}
+	}
 }
 
 func (c *Config) warn(msg string) {
@@ -175,6 +201,7 @@ type Style struct {
 // defaults initialised from the config (once per process, as in PHP).
 func New(cfg *Config, origin int) *Style {
 	initDefaults(cfg.DefaultFont)
+	cfg.initLengths()
 	s := &Style{
 		cfg:            cfg,
 		origin:         origin,
@@ -840,9 +867,6 @@ func isNumericValue(v Value) bool {
 	}
 }
 
-// singleLengthCache mirrors the static cache of Style::single_length_in_pt.
-var singleLengthCache = map[string]*float64{}
-
 // SingleLengthInPt is Style::single_length_in_pt: convert a length declaration
 // to pt, or nil for invalid declarations.
 func (s *Style) SingleLengthInPt(l string, refSize float64, fontSize *float64) *float64 {
@@ -857,8 +881,8 @@ func (s *Style) singleLengthInPt(l string, refSize float64, fontSize *float64) *
 	}
 	dpi := s.cfg.DPI
 
-	key := l + "/" + phpFloatString(dpi) + "/" + phpFloatString(refSize) + "/" + phpFloatString(*fontSize)
-	if v, ok := singleLengthCache[key]; ok {
+	key := lengthKey{l, dpi, refSize, *fontSize}
+	if v, ok := s.cfg.lengths[key]; ok {
 		return v
 	}
 
@@ -867,10 +891,10 @@ func (s *Style) singleLengthInPt(l string, refSize float64, fontSize *float64) *
 		if matchIdentFunc(l) {
 			rpn := parseFunc(l)
 			value := s.evaluateFunc(rpn, refSize, fontSize)
-			singleLengthCache[key] = value
+			s.cfg.lengths[key] = value
 			return value
 		}
-		singleLengthCache[key] = nil
+		s.cfg.lengths[key] = nil
 		return nil
 	}
 
@@ -920,7 +944,7 @@ func (s *Style) singleLengthInPt(l string, refSize float64, fontSize *float64) *
 		value = nil
 	}
 
-	singleLengthCache[key] = value
+	s.cfg.lengths[key] = value
 	return value
 }
 

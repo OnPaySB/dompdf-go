@@ -1,6 +1,9 @@
 package style
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // cssColorNames is Color::$cssColorNames (note: values keep their table case).
 var cssColorNames = map[string]string{
@@ -56,7 +59,7 @@ var cssColorNames = map[string]string{
 }
 
 // colorCache is Color::parse's static cache (invalid values are not cached).
-var colorCache = map[string]Value{}
+var colorCache sync.Map // string -> Value
 
 // ColorParse is Color::parse: returns a *Color, the string "transparent", or
 // nil for invalid values. *Color values are returned unchanged.
@@ -72,18 +75,18 @@ func ColorParse(color Value) Value {
 		return nil
 	}
 	c := strings.ToLower(str)
-	if v, ok := colorCache[c]; ok {
+	if v, ok := colorCache.Load(c); ok {
 		return v
 	}
 
 	if c == "transparent" {
-		colorCache[c] = c
+		colorCache.Store(c, c)
 		return c
 	}
 
 	if hex, ok := cssColorNames[c]; ok {
 		v := GetArray(hex, 1.0)
-		colorCache[c] = v
+		colorCache.Store(c, v)
 		return v
 	}
 
@@ -94,7 +97,7 @@ func ColorParse(color Value) Value {
 		// #rgb format (PHP accesses bytes at fixed offsets here)
 		if length == 4 && len(c) >= 4 {
 			v := GetArray(string([]byte{c[1], c[1], c[2], c[2], c[3], c[3]}), 1.0)
-			colorCache[c] = v
+			colorCache.Store(c, v)
 			return v
 		}
 
@@ -104,14 +107,14 @@ func ColorParse(color Value) Value {
 				alpha = phpRound(float64(hexDec(string([]byte{c[4], c[4]})))/255, 2, phpRoundHalfUp)
 			}
 			v := GetArray(string([]byte{c[1], c[1], c[2], c[2], c[3], c[3]}), alpha)
-			colorCache[c] = v
+			colorCache.Store(c, v)
 			return v
 		}
 
 		// #rrggbb format
 		if length == 7 {
 			v := GetArray(mbSubstr(c, 1, 6), 1.0)
-			colorCache[c] = v
+			colorCache.Store(c, v)
 			return v
 		}
 
@@ -121,7 +124,7 @@ func ColorParse(color Value) Value {
 				alpha = phpRound(float64(hexDec(mbSubstr(c, 7, 2)))/255, 2, phpRoundHalfUp)
 			}
 			v := GetArray(mbSubstr(c, 1, 6), alpha)
-			colorCache[c] = v
+			colorCache.Store(c, v)
 			return v
 		}
 
@@ -183,7 +186,7 @@ func ColorParse(color Value) Value {
 		}
 
 		v := GetArray(phpSprintfHex(out[0])+phpSprintfHex(out[1])+phpSprintfHex(out[2]), alphaF)
-		colorCache[c] = v
+		colorCache.Store(c, v)
 		return v
 	}
 
@@ -203,7 +206,7 @@ func ColorParse(color Value) Value {
 			comps[k] = clampFloat(phpFloatCast(strings.TrimSpace(cv)), 0.0, 1.0)
 		}
 		v := GetArray(comps, 1.0)
-		colorCache[c] = v
+		colorCache.Store(c, v)
 		return v
 	}
 

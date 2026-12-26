@@ -31,7 +31,5 @@ func (s *Stylesheet) warnUnknownProps(decls []Declaration) {
 // silentConfig is the config the stylesheet's apply-time re-parses use: the
 // property warnings of these declarations were already recorded at parse time.
 func silentConfig(scfg *style.Config) *style.Config {
-	cfg := *scfg
-	cfg.Silent = true
-	return &cfg
+	return scfg.Silenced()
 }

@@ -223,23 +223,28 @@ func runGo(rootDir, fontDir, chrootDir string, jobs []job) string {
 	allowed := opts.StyleProtocols()
 
 	var b strings.Builder
+	// One PHP process runs every job, so its static length cache carries over
+	// from job to job (the rem-cached jobs test that). Documents have a cache
+	// each; here the jobs share the one of this config.
+	shared := &style.Config{
+		DPI:              96,
+		DefaultFont:      opts.DefaultFont(),
+		FontMetrics:      m,
+		PaperSizes:       pdf.PaperSizes,
+		PaperSize:        [4]float64{0, 0, 612, 792},
+		Protocol:         "file://",
+		Host:             "",
+		Chroot:           []string{chrootDir},
+		AllowedProtocols: allowed,
+	}
 	for _, j := range jobs {
 		var warnings []string
 		var root *style.Style
-		cfg := &style.Config{
-			DPI:              96,
-			DefaultFont:      opts.DefaultFont(),
-			FontMetrics:      m,
-			RootStyle:        func() *style.Style { return root },
-			PaperSizes:       pdf.PaperSizes,
-			PaperSize:        [4]float64{0, 0, 612, 792},
-			Protocol:         "file://",
-			Host:             "",
-			BasePath:         filepath.ToSlash(j.Base) + "/",
-			Chroot:           []string{chrootDir},
-			AllowedProtocols: allowed,
-			Warnings:         &warnings,
-		}
+		cfg := shared.Silenced()
+		cfg.Silent = false
+		cfg.RootStyle = func() *style.Style { return root }
+		cfg.BasePath = filepath.ToSlash(j.Base) + "/"
+		cfg.Warnings = &warnings
 
 		line(&b, "job", j.Name)
 		if j.Type == "attr" {

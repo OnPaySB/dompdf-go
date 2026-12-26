@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // FontCacheVersion is Cpdf::$fontcacheVersion: JSON caches with another version are rebuilt.
@@ -129,7 +130,7 @@ func phpDirname(p string) string {
 	return p[:i]
 }
 
-var fontCacheMem = map[string]*Font{} // parsed metrics by cache path, shared by documents
+var fontCacheMem sync.Map // cache path -> *Font, parsed metrics shared by documents
 
 func (c *Cpdf) openFont(font string) {
 	name := phpBasename(font)
@@ -148,15 +149,15 @@ func (c *Cpdf) openFont(font string) {
 	cachePath := fontcache + "/" + cacheName
 	c.addMessage("metrics: " + metricsName + ", cache: " + cacheName)
 
-	if f, ok := fontCacheMem[cachePath]; ok {
-		c.fonts[font] = f.clone()
+	if f, ok := fontCacheMem.Load(cachePath); ok {
+		c.fonts[font] = f.(*Font).clone()
 		return
 	}
 
 	if data, err := os.ReadFile(cachePath); err == nil {
 		c.addMessage("openFont: json metrics file exists " + cachePath)
 		if f, version, err := decodeFontCache(data); err == nil && version == FontCacheVersion {
-			fontCacheMem[cachePath] = f
+			fontCacheMem.Store(cachePath, f)
 			c.fonts[font] = f.clone()
 			return
 		}
@@ -175,7 +176,7 @@ func (c *Cpdf) openFont(font string) {
 		cidtogid = gzcompress(cidtogid)
 	}
 	f.CIDtoGID = base64.StdEncoding.EncodeToString(cidtogid)
-	fontCacheMem[cachePath] = f
+	fontCacheMem.Store(cachePath, f)
 	c.fonts[font] = f.clone()
 	if st, err := os.Stat(fontcache); err == nil && st.IsDir() {
 		os.WriteFile(cachePath, encodeFontCache(f), 0o666)
@@ -569,14 +570,14 @@ func (c *Cpdf) Fonts(name string) *Font { return c.fonts[name] }
 // CurrentFont returns the metrics of the current font, or nil.
 func (c *Cpdf) CurrentFont() *Font { return c.fonts[c.currentFont] }
 
-var statCache = map[string]bool{}
+var statCache sync.Map // path -> bool
 
 func fileExists(p string) bool {
-	if v, ok := statCache[p]; ok {
-		return v
+	if v, ok := statCache.Load(p); ok {
+		return v.(bool)
 	}
 	_, err := os.Stat(p)
-	statCache[p] = err == nil
+	statCache.Store(p, err == nil)
 	return err == nil
 }
 
