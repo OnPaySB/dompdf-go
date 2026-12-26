@@ -42,7 +42,7 @@ Add each one here with its fixture, and remove it when fixed.
 
 ### 2. Speed: at least 5× faster, higher is better
 
-Measured by `harness/bench` on the corpus, against PHP 8.3 with OPcache and dompdf 3.1.6 unpatched, on the same machine, warm (process already running, fonts loaded), median of 21 runs per fixture:
+Measured by `harness/bench` on the corpus, against PHP 8.3 with OPcache and stock dompdf 3.1.6, on the same machine, warm (process already running, fonts loaded), median of 21 runs per fixture:
 
 - **Required:** at least 5× faster on every fixture, and on the geometric mean.
 - **Target:** 20× or more on the geometric mean.

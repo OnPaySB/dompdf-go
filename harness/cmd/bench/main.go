@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/onpaysb/dompdf-go/harness/fixtures"
+	"github.com/onpaysb/dompdf-go/harness/mdtable"
 )
 
 func main() {
@@ -58,7 +59,7 @@ func main() {
 	if *phpFrom != "" {
 		command += " -php-from " + *phpFrom
 	}
-	fmt.Fprintf(&b, "# Benchmark\n\nGenerated %s by `%s`. PHP %s with OPcache (no JIT), dompdf 3.1.6 unpatched. Warm median of %d runs; cold is the first render in a fresh process.", time.Now().Format("2006-01-02 15:04"), command, phpVersion(), *runs)
+	fmt.Fprintf(&b, "# Benchmark\n\nGenerated %s by `%s`. PHP %s with OPcache (no JIT), stock dompdf 3.1.6. Warm median of %d runs; cold is the first render in a fresh process.", time.Now().Format("2006-01-02 15:04"), command, phpVersion(), *runs)
 	if *phpFrom != "" {
 		fmt.Fprintf(&b, " PHP columns from `%s` (%s); only Go was timed.", *phpFrom, baselineFrom)
 	}
@@ -112,7 +113,7 @@ func main() {
 	}
 	fmt.Print("\n" + b.String()[strings.LastIndex(b.String(), "\n\n")+2:])
 	if *report != "" {
-		os.WriteFile(filepath.Join(root, *report), []byte(b.String()), 0o644)
+		os.WriteFile(filepath.Join(root, *report), []byte(mdtable.Format(b.String())), 0o644)
 	}
 }
 

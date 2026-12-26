@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/onpaysb/dompdf-go/harness/fixtures"
+	"github.com/onpaysb/dompdf-go/harness/mdtable"
 	"github.com/onpaysb/dompdf-go/harness/pdfnorm"
 	"github.com/onpaysb/dompdf-go/harness/pdfread"
 	"github.com/onpaysb/dompdf-go/harness/raster"
@@ -160,5 +161,5 @@ func writeReport(path string, rows []row, pass int) {
 		}
 		b.WriteString("```\n")
 	}
-	os.WriteFile(path, []byte(b.String()), 0o644)
+	os.WriteFile(path, []byte(mdtable.Format(b.String())), 0o644)
 }
