@@ -396,7 +396,7 @@ Done when the enlarged corpus is green at every gate and M21 can run its sign-of
 
 ### M20. Performance
 
-- [x] Baseline at port completion, before any performance work — 2026-12-16: `harness/bench.md` over the 31 client fixtures, 4.5× geometric mean, slowest 1.0× (`oncert/certificate-jpeg`, ~1.1 s in both); OnPay 3.0–6.9×, MyLink 3.6×, OnSend 5.7–5.9×, OnCert invoices 5.8×, certificates 3.4–3.8× (PHP ~11 s in GD’s alpha split)
+- [x] Baseline at port completion, before any performance work — 2026-12-16, re-timed 2026-12-26 on the fixtures as committed (PHP 8.3.38): `harness/bench.md` over the 32 client fixtures, 4.5× geometric mean, slowest 1.1× (`oncert/certificate-jpeg`, ~1.1 s in PHP, ~1.0 s in Go); OnPay 2.8–8.4×, MyLink 3.6–3.7×, OnSend 5.7–5.9×, OnCert invoices 5.6–5.7×, certificates 3.5–3.8× (PHP ~11 s in GD’s alpha split)
 - [ ] Profile with pprof on the corpus and record the top costs in `harness/bench.md`
 - [ ] At least 5× faster than PHP on every fixture and on the geometric mean
 - [ ] 20× or more on the geometric mean (target)
