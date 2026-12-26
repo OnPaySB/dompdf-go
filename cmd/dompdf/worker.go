@@ -159,9 +159,15 @@ func warmup(env *install, fontDir string) {
 	}
 }
 
-// handleRender renders one document of a render request.
+// handleRender renders one document of a render request. A document the engine
+// panics on gets an error, as dompdf's exceptions do, and the others go on.
 func handleRender(w *frameWriter, rb *resourceBroker, env *install, msg map[string]any, fontDir string) {
 	id := msg["id"]
+	defer func() {
+		if r := recover(); r != nil {
+			w.write(map[string]any{"type": "error", "id": id, "message": fmt.Sprint(r)})
+		}
+	}()
 	html := decodePayload(msg["html"])
 
 	req := parseRequest(msg)
