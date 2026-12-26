@@ -2,11 +2,14 @@ package pdf
 
 import (
 	"encoding/binary"
+	"hash/fnv"
 	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 )
 
 type pngTransparency struct {
@@ -150,6 +153,12 @@ func (c *Cpdf) AddPngFromFile(file string, x, y, w, h float64) {
 	}
 	data, err := readImageFile(file)
 	if err != nil || len(data) < 29 {
+		return
+	}
+	// Opaque PNGs go in as they are, skipping the GD round trip: same pixels
+	// (see directPNG), not dompdf's objects
+	if DirectPNG && directPNGCached(data) {
+		c.addPngFromBuf(data, file, x, y, w, h, false, false)
 		return
 	}
 	bitDepth, colorType := data[24], data[25]
@@ -426,4 +435,41 @@ func jpegSize(d []byte) (w, h, channels int, ok bool) {
 		p += 2 + segLen
 	}
 	return 0, 0, 0, false
+}
+
+// DirectPNG turns on the embedding of opaque PNGs with their own data (see
+// directPNG); it is on by default. The replay gate turns it off to check
+// Cpdf's own image objects byte for byte.
+var DirectPNG = true
+
+// directVerdicts caches directPNG per content across documents, so a warm
+// worker validates each logo once. The entries are tiny; the map is dropped
+// past directVerdictLimit entries (unique per-shipment barcodes would
+// otherwise grow it without bound).
+var (
+	directVerdicts     sync.Map // directKey -> bool
+	directVerdictCount atomic.Int64
+)
+
+const directVerdictLimit = 1 << 16
+
+type directKey struct {
+	hash uint64
+	size int
+}
+
+func directPNGCached(data []byte) bool {
+	h := fnv.New64a()
+	h.Write(data)
+	key := directKey{hash: h.Sum64(), size: len(data)}
+	if v, ok := directVerdicts.Load(key); ok {
+		return v.(bool)
+	}
+	v := directPNG(data)
+	if directVerdictCount.Add(1) > directVerdictLimit {
+		directVerdicts.Clear()
+		directVerdictCount.Store(1)
+	}
+	directVerdicts.Store(key, v)
+	return v
 }

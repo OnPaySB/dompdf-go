@@ -406,8 +406,12 @@ func (n *normalizer) xobject(res pdfread.Dict, name pdfread.Name, gs gstate, dep
 	return nil
 }
 
-// imageText identifies an image by its format and decoded data, with its soft mask.
+// imageText identifies an image by its final pixels where pixelText models
+// it, else by its format and decoded data, with its soft mask.
 func (n *normalizer) imageText(s *pdfread.Stream) string {
+	if t, ok := n.pixelText(s); ok {
+		return t
+	}
 	d := s.Dict
 	var b strings.Builder
 	w, _ := pdfread.Number(n.doc.Resolve(d["Width"]))

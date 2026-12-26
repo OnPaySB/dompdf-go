@@ -34,6 +34,9 @@ type trace struct {
 }
 
 func main() {
+	// replay checks Cpdf's objects byte for byte, so it runs without the
+	// opaque-PNG embedding (verified by pixels in parity instead)
+	pdf.DirectPNG = false
 	filter := flag.String("filter", "", "only fixtures whose path contains this")
 	record := flag.Bool("record", false, "record the traces with PHP first")
 	verbose := flag.Bool("v", false, "show every query mismatch")

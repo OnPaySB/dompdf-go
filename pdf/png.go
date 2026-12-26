@@ -316,3 +316,116 @@ func pngIDAT(w, h, ch int, pix []byte) []byte {
 	}
 	return gzcompress(filtered)
 }
+
+// directPNG reports whether a PNG can be embedded with its own compressed
+// data instead of dompdf's GD round trip (decode, flatten onto white or split
+// off an alpha mask, re-encode), with the same rendered pixels. It must be
+// opaque (grey or RGB without tRNS, or a palette without tRNS), not
+// interlaced, at most 8 bits per sample, and intact as GD would read it: every
+// chunk's CRC right, the image data inflating to exactly the rows the header
+// promises with valid filter bytes, and every palette index inside the
+// palette. Anything else keeps the GD path, so broken files behave as before.
+//
+// Same pixels: GD reads these images without gamma or colour management, as
+// the PDF image does; its grey levels for 1, 2 and 4 bits (255·i/(2^bits−1))
+// are PDF's linear decoding of the same samples; flattening onto white and an
+// all-opaque soft mask change nothing without transparency. This deliberately
+// departs from dompdf's image objects (which already differ between its GD
+// and Imagick paths; see PLAN.md).
+func directPNG(data []byte) bool {
+	if len(data) < 8 || string(data[:8]) != "\x89PNG\r\n\x1a\n" {
+		return false
+	}
+	var w, h, depth, colorType int
+	var plte, idat []byte
+	haveHeader, haveEnd := false, false
+	for p := 8; !haveEnd; {
+		if p+12 > len(data) {
+			return false
+		}
+		n := int(binary.BigEndian.Uint32(data[p:]))
+		if n < 0 || n > len(data)-p-12 {
+			return false
+		}
+		if crc32.ChecksumIEEE(data[p+4:p+8+n]) != binary.BigEndian.Uint32(data[p+8+n:]) {
+			return false
+		}
+		body := data[p+8 : p+8+n]
+		switch string(data[p+4 : p+8]) {
+		case "IHDR":
+			if haveHeader || p != 8 || n != 13 || body[10] != 0 || body[11] != 0 || body[12] != 0 {
+				return false
+			}
+			w = int(binary.BigEndian.Uint32(body))
+			h = int(binary.BigEndian.Uint32(body[4:]))
+			depth, colorType = int(body[8]), int(body[9])
+			haveHeader = true
+		case "PLTE":
+			if plte != nil {
+				return false
+			}
+			plte = body
+		case "tRNS":
+			return false
+		case "IDAT":
+			idat = append(idat, body...)
+		case "IEND":
+			haveEnd = true
+		}
+		p += n + 12
+	}
+	if !haveHeader || w <= 0 || h <= 0 || w > 1<<20 || h > 1<<20 {
+		return false
+	}
+	channels := 1
+	switch colorType {
+	case 0:
+		if plte != nil || depth != 1 && depth != 2 && depth != 4 && depth != 8 {
+			return false
+		}
+	case 2:
+		// a suggested palette would make addPngFromBuf write an Indexed image
+		if plte != nil || depth != 8 {
+			return false
+		}
+		channels = 3
+	case 3:
+		if len(plte) == 0 || len(plte)%3 != 0 || len(plte) > 768 || depth != 1 && depth != 2 && depth != 4 && depth != 8 {
+			return false
+		}
+	default:
+		return false
+	}
+	zr, err := zlib.NewReader(bytes.NewReader(idat))
+	if err != nil {
+		return false
+	}
+	rowBytes := (w*depth*channels + 7) / 8
+	want := h * (rowBytes + 1)
+	raw := make([]byte, want+1)
+	got, err := io.ReadFull(zr, raw)
+	if got != want || err != io.ErrUnexpectedEOF {
+		return false // short, or more data than the rows
+	}
+	if _, err := zr.Read(raw[:1]); err != io.EOF {
+		return false // the checksum is verified at the end
+	}
+	for y := 0; y < h; y++ {
+		if raw[y*(rowBytes+1)] > 4 {
+			return false
+		}
+	}
+	if colorType == 3 && len(plte)/3 < 1<<depth {
+		im, err := decodePNG(data)
+		if err != nil {
+			return false
+		}
+		entries := byte(len(plte)/3 - 1)
+		for _, v := range im.samples {
+			if v > entries {
+				return false
+			}
+		}
+	}
+	return true
+}
