@@ -35,6 +35,9 @@ type Stylesheet struct {
 	basePath string
 
 	currentOrigin Origin
+
+	// dry parses for the sheet cache: @import and @font-face only set external
+	dry, external bool
 }
 
 // Origin is the stylesheet origin (Stylesheet::ORIG_*).
@@ -233,6 +236,10 @@ func (s *Stylesheet) LoadCSSFile(file string, origin Origin) {
 		css = string(data)
 		s.protocol, s.host, s.basePath, _ = explodeURL(file)
 	}
+	if file == s.DefaultStylesheet() {
+		s.parseShared(css)
+		return
+	}
 	s.ParseCSS(css, nil)
 }
 
@@ -413,6 +420,10 @@ func (s *Stylesheet) parsePage(rule, body string) {
 // parseFontFace is _parse_font_face: parse the descriptors, extract the truetype
 // sources and register them in order until one succeeds.
 func (s *Stylesheet) parseFontFace(body string) {
+	if s.dry {
+		s.external = true
+		return
+	}
 	descriptors := ParseProperties(body)
 	s.warnUnknownProps(descriptors)
 	sources := s.extractFontSources(effectiveValue(descriptors, "src"))
@@ -432,6 +443,10 @@ func (s *Stylesheet) parseFontFace(body string) {
 // in url()), evaluate its media query list against the paper size and load the
 // file when a query admits it. The base URL is restored afterwards.
 func (s *Stylesheet) parseImport(url, importMediaQuery string) {
+	if s.dry {
+		s.external = true
+		return
+	}
 	if !strings.Contains(url, "url(") {
 		url = "url(" + url + ")"
 	}

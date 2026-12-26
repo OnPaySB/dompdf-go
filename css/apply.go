@@ -15,17 +15,30 @@ import (
 // canvas size, as apply_styles reads them from the canvas.
 func (s *Stylesheet) ApplyStyles(doc *html.Document, scfg *style.Config, paperWidth, paperHeight float64) map[int32]*style.Style {
 	rules := s.orderedRules()
-	ruleStyles := make([]*style.Style, len(rules))
-	// The declarations were already parsed (and their property warnings
-	// recorded) in _parse_sections; the re-parse here is silent.
+	// A rule's style is built when it first matches an element: most rules of
+	// the default stylesheet never do. The declarations were already parsed
+	// (and their property warnings recorded) in _parse_sections, and the
+	// re-parse here is silent about those.
 	rcfg := silentConfig(scfg)
-	for i, r := range rules {
-		st := style.New(rcfg, int(r.Origin))
-		st.SetMediaQueries(toStyleMedia(r.Media))
-		for _, d := range *r.Decls {
+	ruleStyles := make([]*style.Style, len(rules))
+	ruleStyle := func(i int) *style.Style {
+		if st := ruleStyles[i]; st != nil {
+			return st
+		}
+		st := style.New(rcfg, int(rules[i].Origin))
+		st.SetMediaQueries(toStyleMedia(rules[i].Media))
+		for _, d := range *rules[i].Decls {
 			st.SetProp(d.Property, d.Value, d.Important, false)
 		}
 		ruleStyles[i] = st
+		return st
+	}
+	// Setting a url() records a warning when the URL is refused, so those rules
+	// are built now, matched or not, and in order
+	for i, r := range rules {
+		if hasURL(*r.Decls) {
+			ruleStyle(i)
+		}
 	}
 
 	styles := map[int32]map[int64][]*style.Style{}
@@ -46,7 +59,10 @@ func (s *Stylesheet) ApplyStyles(doc *html.Document, scfg *style.Config, paperWi
 			continue
 		}
 		nodes := sel.MatchAll(doc)
-		st := ruleStyles[i]
+		if len(nodes) == 0 {
+			continue
+		}
+		st := ruleStyle(i)
 		for _, node := range nodes {
 			for _, pos := range sel.PseudoElements {
 				// Do not add a new pseudo element if another one already matched
@@ -108,7 +124,7 @@ func (s *Stylesheet) ApplyStyles(doc *html.Document, scfg *style.Config, paperWi
 		}
 		spec := Specificity(r.Selector, r.Origin)
 		for _, node := range nodes {
-			addScratch(styles, node, spec, ruleStyles[i])
+			addScratch(styles, node, spec, ruleStyle(i))
 		}
 	}
 
@@ -507,4 +523,14 @@ func (a *attrNode) ElementsByTagName(tag string) []style.AttrNode {
 	}
 	walk(a.node)
 	return out
+}
+
+// hasURL reports whether a declaration has a url() value.
+func hasURL(decls []Declaration) bool {
+	for _, d := range decls {
+		if strings.Contains(strings.ToLower(d.Value), "url(") {
+			return true
+		}
+	}
+	return false
 }
