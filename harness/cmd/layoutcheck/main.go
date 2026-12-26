@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/onpaysb/dompdf-go/harness/fixtures"
+	"github.com/onpaysb/dompdf-go/pdf"
 )
 
 var (
@@ -30,6 +31,9 @@ var (
 )
 
 func main() {
+	// layoutcheck compares the canvas calls dompdf makes, so it runs without the
+	// image shortcuts (direct backgrounds are checked by appearance in parity)
+	pdf.ImageShortcuts = false
 	root := fixtures.Root()
 	repoRoot = root
 	rootDir, _ = filepath.Abs(filepath.Join(root, "reference", "vendor", "dompdf", "dompdf"))

@@ -169,6 +169,23 @@ func (r *Renderer) backgroundImage(urlV any, x, y, width, height float64, st *st
 		repeat = "no-repeat"
 	}
 
+	// A JPEG or PNG shown whole (no repeat, no crop: the canvas is the image at
+	// its CSS size) goes in as itself, scaled and placed by the PDF, instead of
+	// GD's resampled copy saved as PNG: same picture at any position and
+	// background-size, none of the decode, resample and encode. dompdf's own
+	// output varies with GD or Imagick, so GD's pixels are not the bar (PLAN.md
+	// M20); a cropped image keeps the GD path, as embedding all of it to show
+	// part would grow the PDF
+	if pdf.ImageShortcuts && (src.Type == "jpeg" || src.Type == "png") && repeat == "no-repeat" &&
+		bgX == 0 && bgY == 0 && imgW == bgWidth && imgH == bgHeight &&
+		!(r.opts.ImageByteSizeLimit > 0 && (bgWidth*bgHeight*4*4 > float64(r.opts.ImageByteSizeLimit) ||
+			(imgW != orgImgW || imgH != orgImgH) && imgW*imgH*4*4 > float64(r.opts.ImageByteSizeLimit))) {
+		r.canvas.ClippingRectangle(x, y, boxWidth, boxHeight)
+		r.canvas.Image(img, x, y, width, height)
+		r.canvas.ClippingEnd()
+		return
+	}
+
 	key := strings.Join([]string{
 		phpFloatKey(bgWidth), phpFloatKey(bgHeight), phpFloatKey(imgW), phpFloatKey(imgH),
 		phpFloatKey(bgX), phpFloatKey(bgY), repeat,
