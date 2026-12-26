@@ -3,9 +3,8 @@
 // derivation of o_encryption 'keys'.
 //
 // The engine is key-length agnostic (40 and 128 bit RC4 keys); setEncryption
-// derives the 40 bit V1/R2 keys exactly as Cpdf.php does. The per-document
-// state lives in a side table keyed by the Cpdf, so the shared Cpdf struct
-// gains no fields and unencrypted documents are untouched.
+// derives the 40 bit V1/R2 keys exactly as Cpdf.php does. The state is
+// nil for documents without encryption or a form.
 //
 // The hooks the object writers call (EncStr, EncData, EncBegin) are no-ops
 // until SetEncryption runs; they sit exactly where Cpdf.php branches on
@@ -15,7 +14,6 @@ package pdf
 import (
 	"crypto/md5"
 	"strconv"
-	"sync"
 )
 
 // encState is the encryption state of one document: Cpdf::$arc4_objnum,
@@ -29,28 +27,12 @@ type encState struct {
 	acroFormID    int
 }
 
-var encStates = struct {
-	mu sync.Mutex
-	m  map[*Cpdf]*encState
-}{m: map[*Cpdf]*encState{}}
-
 // enc returns (or creates) the document's state.
 func (c *Cpdf) enc() *encState {
-	encStates.mu.Lock()
-	defer encStates.mu.Unlock()
-	e := encStates.m[c]
-	if e == nil {
-		e = &encState{}
-		encStates.m[c] = e
+	if c.encryption == nil {
+		c.encryption = &encState{}
 	}
-	return e
-}
-
-// encStateReadOnly returns the state when the document has one.
-func (c *Cpdf) encStateReadOnly() *encState {
-	encStates.mu.Lock()
-	defer encStates.mu.Unlock()
-	return encStates.m[c]
+	return c.encryption
 }
 
 // SetEncryption is Cpdf::setEncryption: turns encryption on and sets the user
@@ -155,7 +137,7 @@ func hexNibble(b byte) int {
 // ARC4($v) when the document is encrypted and the value unchanged otherwise.
 // The writers call it where Cpdf.php branches on $this->encrypted.
 func (c *Cpdf) EncStr(id int, v string) string {
-	e := c.encStateReadOnly()
+	e := c.encryption
 	if e == nil || !e.encrypted {
 		return v
 	}
@@ -172,7 +154,7 @@ func (c *Cpdf) EncryptOnly(v string) string {
 
 // EncData is the stream hook of the object writers: ARC4($tmp).
 func (c *Cpdf) EncData(id int, data []byte) []byte {
-	e := c.encStateReadOnly()
+	e := c.encryption
 	if e == nil || !e.encrypted {
 		return data
 	}
@@ -209,7 +191,7 @@ func (o *encryptionObj) out(c *Cpdf, id int, b []byte) []byte {
 // EncOutputKeys runs o_encryption's 'keys' step of Cpdf::output: the O and U
 // values and the file key, computed once the file identifier exists.
 func (c *Cpdf) EncOutputKeys() {
-	e := c.encStateReadOnly()
+	e := c.encryption
 	if e == nil || e.arc4ObjNum == 0 {
 		return
 	}
@@ -255,7 +237,7 @@ func padPassword(pad, pass []byte) []byte {
 
 // EncTrailerEntry is the /Encrypt line of the trailer (Cpdf::output).
 func (c *Cpdf) EncTrailerEntry() string {
-	e := c.encStateReadOnly()
+	e := c.encryption
 	if e == nil || e.arc4ObjNum == 0 {
 		return ""
 	}
@@ -278,7 +260,7 @@ func hexToBytes(s string) ([]byte, bool) {
 // stream, or the variant whose Registry/Ordering strings are
 // filterText(ARC4(...)) when the document is encrypted.
 func (c *Cpdf) ToUnicodeStream(id int) []byte {
-	e := c.encStateReadOnly()
+	e := c.encryption
 	if e == nil || !e.encrypted {
 		return []byte(toUnicodeStream)
 	}
@@ -309,7 +291,7 @@ end`)
 // CIDSystemInfoBody is o_cidSystemInfo's out body: the registry and ordering
 // strings, encrypted when the document is.
 func (c *Cpdf) CIDSystemInfoBody(id int) []byte {
-	e := c.encStateReadOnly()
+	e := c.encryption
 	if e == nil || !e.encrypted {
 		return []byte("<</Registry (Adobe)\n/Ordering (UCS)\n/Supplement 0\n>>\nendobj")
 	}

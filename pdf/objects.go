@@ -283,7 +283,7 @@ func (c *Cpdf) oInfoNew(id int) {
 }
 
 func (o *infoObj) out(c *Cpdf, id int, b []byte) []byte {
-	e := c.encStateReadOnly()
+	e := c.encryption
 	encrypted := e != nil && e.encrypted
 	if encrypted {
 		c.EncryptInit(id)

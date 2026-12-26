@@ -69,6 +69,8 @@ type imageEntry struct {
 // order and format as the PHP class, so a document built with the same calls is the same byte for byte (apart
 // from the Flate streams, whose compressed bytes depend on the zlib implementation).
 type Cpdf struct {
+	encryption *encState // nil until the document is encrypted or has a form
+
 	numObj  int
 	objects []object // indexed by object ID, nil for unused IDs
 

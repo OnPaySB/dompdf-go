@@ -59,7 +59,7 @@ func (c *Cpdf) AddForm(sigFlags int, needAppearances bool) {
 
 // AcroFormID returns the AcroForm object id (Cpdf::$acroFormId), or 0.
 func (c *Cpdf) AcroFormID() int {
-	if e := c.encStateReadOnly(); e != nil {
+	if e := c.encryption; e != nil {
 		return e.acroFormID
 	}
 	return 0
@@ -222,7 +222,7 @@ func (o *acroformObj) out(c *Cpdf, id int, b []byte) []byte {
 }
 
 func (o *fieldObj) out(c *Cpdf, id int, b []byte) []byte {
-	e := c.encStateReadOnly()
+	e := c.encryption
 	encrypted := e != nil && e.encrypted
 	if encrypted {
 		c.EncryptInit(id)
