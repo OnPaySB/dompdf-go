@@ -46,14 +46,17 @@ func insertAfter(doc *html.Document, ref, node int32) {
 	if next := doc.Nodes[ref].NextSibling; next >= 0 {
 		insertBefore(doc, parent, node, next)
 	} else {
-		appendNoMerge(doc, parent, node)
+		appendNode(doc, parent, node)
 	}
 }
 
-// appendNoMerge appends a node as the last child, as PHP's DOMNode::appendChild
-// does: no adjacent-text merging (Document.AppendChild merges, as libxml's
-// xmlAddChild does for the parser).
-func appendNoMerge(doc *html.Document, parent, child int32) {
+// appendNode is DOMNode::appendChild: the node is unlinked from its old parent
+// and appended without merging adjacent texts (Document.AppendChild merges, as
+// libxml's xmlAddChild does for the parser).
+func appendNode(doc *html.Document, parent, child int32) {
+	if p := doc.Nodes[child].Parent; p >= 0 {
+		doc.Detach(p, child)
+	}
 	pn := &doc.Nodes[parent]
 	cn := &doc.Nodes[child]
 	if last := pn.LastChild; last >= 0 {
@@ -64,18 +67,6 @@ func appendNoMerge(doc *html.Document, parent, child int32) {
 	}
 	pn.LastChild = child
 	cn.Parent = parent
-}
-
-// MoveAppendChild is Frame::append_child($child) with update_node=true: the
-// DOMNode::appendChild move semantics — the node is unlinked from its old
-// parent and appended without text merging.
-func (t *Tree) MoveAppendChild(parent, child int32) {
-	pn, cn := t.Frames[parent].Node, t.Frames[child].Node
-	if p := t.Doc.Nodes[cn].Parent; p >= 0 {
-		t.Doc.Detach(p, cn)
-	}
-	appendNoMerge(t.Doc, pn, cn)
-	t.AppendChild(parent, child, false)
 }
 
 // NewDecoratedFrame is `new Frame($node)` + Factory::decorate_frame: create

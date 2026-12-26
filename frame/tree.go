@@ -207,7 +207,7 @@ func (t *Tree) PrependChild(parent, child int32, updateNode bool) {
 		if ref >= 0 {
 			insertBefore(t.Doc, t.Frames[parent].Node, t.Frames[child].Node, ref)
 		} else {
-			t.Doc.AppendChild(t.Frames[parent].Node, t.Frames[child].Node)
+			appendNode(t.Doc, t.Frames[parent].Node, t.Frames[child].Node)
 		}
 	}
 
@@ -234,7 +234,7 @@ func (t *Tree) PrependChild(parent, child int32, updateNode bool) {
 // AppendChild is Frame::append_child: insert a new child at the end.
 func (t *Tree) AppendChild(parent, child int32, updateNode bool) {
 	if updateNode {
-		t.Doc.AppendChild(t.Frames[parent].Node, t.Frames[child].Node)
+		appendNode(t.Doc, t.Frames[parent].Node, t.Frames[child].Node)
 	}
 
 	// Remove the child from its parent
@@ -311,7 +311,7 @@ func (t *Tree) InsertChildAfter(parent, child, ref int32, updateNode bool) {
 			nextNode := t.Frames[t.Frames[ref].NextSibling].Node
 			insertBefore(t.Doc, t.Frames[parent].Node, t.Frames[child].Node, nextNode)
 		} else {
-			t.Doc.AppendChild(t.Frames[parent].Node, t.Frames[child].Node)
+			appendNode(t.Doc, t.Frames[parent].Node, t.Frames[child].Node)
 		}
 	}
 

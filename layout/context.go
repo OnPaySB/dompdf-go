@@ -476,7 +476,7 @@ func (c *Context) setContent(f int32) {
 
 			newFrame := c.Tree.NewDecoratedFrame(node, newStyle, fr.Root)
 			if newFrame >= 0 {
-				c.Tree.MoveAppendChild(f, newFrame)
+				c.Tree.AppendChild(f, newFrame, true)
 			}
 		}
 	}
@@ -659,7 +659,7 @@ func (c *Context) deepCopy(f int32) int32 {
 		return -1
 	}
 	for _, ch := range c.childrenOf(f) {
-		c.Tree.MoveAppendChild(deco, c.deepCopy(ch))
+		c.Tree.AppendChild(deco, c.deepCopy(ch), true)
 	}
 	return deco
 }
@@ -750,7 +750,7 @@ func (c *Context) splitAbstract(f int32, child int32, pageBreak, forced bool) {
 	for iter >= 0 {
 		next := c.frame(iter).NextSibling
 		c.reset(iter)
-		c.Tree.MoveAppendChild(split, iter)
+		c.Tree.AppendChild(split, iter, true)
 		iter = next
 	}
 
@@ -856,7 +856,7 @@ func (c *Context) inlineSplit(f int32, child int32) {
 	for iter >= 0 {
 		next := c.frame(iter).NextSibling
 		c.reset(iter)
-		c.Tree.MoveAppendChild(split, iter)
+		c.Tree.AppendChild(split, iter, true)
 		iter = next
 	}
 
