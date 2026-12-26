@@ -1,5 +1,9 @@
 # dompdf-go
 
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/onpay/dompdf-go.svg?style=flat-square)](https://packagist.org/packages/onpay/dompdf-go)
+[![Total Downloads](https://img.shields.io/packagist/dt/onpay/dompdf-go.svg?style=flat-square)](https://packagist.org/packages/onpay/dompdf-go)
+[![License](https://img.shields.io/packagist/l/onpay/dompdf-go?style=flat-square)](https://packagist.org/packages/onpay/dompdf-go)
+
 HTML and CSS to PDF for PHP, Laravel and Go: a Go port of [dompdf](https://github.com/dompdf/dompdf) 3.1.6 that renders the same documents faster.
 
 - **Same output:** text, positions, graphics, images and fonts are compared with dompdf's own output on a corpus of test documents.
@@ -112,6 +116,7 @@ The package is `github.com/onpaysb/dompdf-go/dompdf`.
 - **No inline PHP:** `<script type="text/php">` isn't run, and turning on `isPhpEnabled` is an error. To add page numbers, use CSS counters or `getCanvas()->page_text()`.
 - **CPDF only:** the PDFLib and GD backends aren't included.
 - **Not byte for byte the same:** object numbers, IDs, dates and compressed bytes can differ. The PDF's producer is `dompdf-go`.
+- **Images aren't re-encoded when they needn't be:** opaque PNGs, and backgrounds shown whole, go into the PDF as they are. dompdf resamples such backgrounds, so they can look slightly different.
 - **SVG images look different:** they are drawn with [svgreader](https://github.com/boxesandglue/svgreader). Gradients, group opacity and nested viewports work, which dompdf doesn't draw correctly. Clipping, masks, filters, patterns, gradient strokes and images inside an SVG aren't drawn, and a `<tspan>` can't have a position of its own. An SVG that is too large or complex is shown as a broken image.
 - **Very long `url()` values:** dompdf drops an inline `style` background over about 500 KB. dompdf-go draws it.
 
@@ -123,14 +128,14 @@ Compared with dompdf 3.1.6 on PHP 8.3 with OPcache, on the same Windows machine:
 
 | Document                          | dompdf   | dompdf-go | Faster |
 | --------------------------------- | -------- | --------- | ------ |
-| Invoice without images            | 64 ms    | 19 ms     | 3.4×   |
-| Invoice with a logo               | 358 ms   | 68 ms     | 5.3×   |
-| Ticket with a QR code             | 89 ms    | 18 ms     | 4.9×   |
-| Ten-page invoice                  | 1,935 ms | 403 ms    | 4.8×   |
-| Courier label                     | 1,047 ms | 151 ms    | 6.9×   |
-| Certificate with a full-page JPEG | 1,119 ms | 1,072 ms  | 1.0×   |
+| Invoice without images            | 58 ms    | 10 ms     | 6.0×   |
+| Invoice with a logo               | 344 ms   | 20 ms     | 17.0×  |
+| Ticket with a QR code             | 86 ms    | 6 ms      | 13.7×  |
+| Ten-page invoice                  | 1,748 ms | 215 ms    | 8.1×   |
+| Courier label                     | 1,069 ms | 13 ms     | 80.1×  |
+| Certificate with a full-page JPEG | 1,099 ms | 55 ms     | 19.8×  |
 
-These are medians of 21 renders in a process that is already running. Over all 31 documents the geometric mean is 4.5×. [harness/bench.md](harness/bench.md) has every result, with first renders and memory.
+These are medians of 21 renders in a process that is already running and has converted the images before. The first document takes longer, such as 144 ms for the courier label. Over all 32 documents the geometric mean is 17.5×, and the slowest is 5.1×. [harness/bench.md](harness/bench.md) has every result, with first renders and memory.
 
 ## Development
 
