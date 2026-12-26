@@ -14,7 +14,7 @@ func CollapseSVG(lines []Line) []Line {
 			continue
 		}
 		key := lines[i].Key
-		out = append(out, Line{key, "svg", "at " + at})
+		out = append(out, Line{Key: key, Kind: "svg", Text: "at " + at})
 		for depth := 1; depth > 0 && i+1 < len(lines) && lines[i+1].Key == key; i++ {
 			switch lines[i+1].Text {
 			case "q":

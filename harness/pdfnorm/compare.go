@@ -34,6 +34,8 @@ func (d Diff) String() string {
 type Result struct {
 	Diffs []Diff
 	Lines int // expected lines compared
+	// Appearance counts image lines that differ in encoding but match by appearance
+	Appearance int
 }
 
 // OK reports whether the two documents match.
@@ -76,6 +78,9 @@ func Compare(expected, actual []Line, tol Tolerances, max int) Result {
 		i, j := 0, 0
 		for i < len(e) || j < len(a) {
 			if i < len(e) && j < len(a) && equalLine(e[i], a[j], tol) {
+				if !equalText(e[i], a[j], tol) {
+					res.Appearance++
+				}
 				i++
 				j++
 				continue
@@ -148,6 +153,11 @@ func resync(e, a []Line, tol Tolerances, limit int) (int, int) {
 }
 
 func equalLine(e, a Line, tol Tolerances) bool {
+	return equalText(e, a, tol) || e.Kind == "image" && a.Kind == "image" && sameAppearance(e, a, tol)
+}
+
+// equalText compares two lines as text, with numeric tolerances.
+func equalText(e, a Line, tol Tolerances) bool {
 	if e.Kind != a.Kind {
 		return false
 	}

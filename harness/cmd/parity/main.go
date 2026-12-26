@@ -109,6 +109,9 @@ func compare(r row, expected, actual string, max int, doRaster bool) row {
 	if res.OK() {
 		r.status = "pass"
 		r.note = fmt.Sprintf("%d lines", res.Lines)
+		if res.Appearance > 0 {
+			r.note += fmt.Sprintf(", %d image(s) by appearance", res.Appearance)
+		}
 	} else {
 		r.status = "fail"
 		r.note = fmt.Sprintf("%d+ differences in %d lines", len(res.Diffs), res.Lines)

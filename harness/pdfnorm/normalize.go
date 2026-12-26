@@ -19,6 +19,8 @@ type Line struct {
 	Key  string
 	Kind string
 	Text string
+	// Thumb is an image's appearance grid (see thumb), nil for other lines
+	Thumb []byte
 }
 
 func (l Line) String() string { return l.Key + " " + l.Kind + " " + l.Text }
@@ -52,7 +54,7 @@ type normalizer struct {
 }
 
 func (n *normalizer) add(key, kind, text string) {
-	n.out = append(n.out, Line{key, kind, text})
+	n.out = append(n.out, Line{Key: key, Kind: kind, Text: text})
 }
 
 func (n *normalizer) document() {
@@ -403,6 +405,7 @@ func (n *normalizer) xobject(res pdfread.Dict, name pdfread.Name, gs gstate, dep
 		return nil
 	}
 	n.add(n.key, "image", n.imageText(s)+" at="+placement(gs.ctm))
+	n.out[len(n.out)-1].Thumb = n.thumb(s)
 	return nil
 }
 
