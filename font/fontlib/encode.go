@@ -179,7 +179,8 @@ func (f *File) encodeGlyf(w *writer) int {
 			g := &f.glyphs[gid]
 			if g.composite && g.parsed {
 				bytes = encodeComposite(w, g, newGID)
-			} else {
+			} else if length <= 4*len(f.r.data) {
+				// Padding adds a little to the size of the font, only overlapping glyphs add this much
 				bytes = w.write(g.raw)
 			}
 		}
@@ -269,7 +270,7 @@ func (f *File) encodeName(w *writer) int {
 	offset := 0
 	for i, id := range f.nameIDs {
 		rec := f.names[id]
-		strs[i] = encodeUTF16(rec.str)
+		strs[i] = encodeUTF16(decodeUTF16(rec.str))
 		l += w.u16(3) + w.u16(1) + w.u16(rec.languageID) + w.u16(rec.nameID) + w.u16(len(strs[i])) + w.u16(offset)
 		offset += len(strs[i])
 	}

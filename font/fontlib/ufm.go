@@ -122,7 +122,7 @@ func (f *File) UFM() []byte {
 	pair("EncodingScheme", "FontSpecific")
 	for _, id := range f.nameIDs {
 		code, ok := nameIDCodes[id]
-		s := string(f.names[id].str)
+		s := string(decodeUTF16(f.names[id].str))
 		if !ok || strings.ContainsAny(s, "\r\n") {
 			continue
 		}

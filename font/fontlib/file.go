@@ -28,14 +28,12 @@ func (m *GlyphMap) set(k, v int) {
 	m.Vals[k] = v
 }
 
-type cmapSubtable struct {
-	platformID, specificID, offset, format int
-	glyphs                                 *GlyphMap
-}
+// maxCodes is how many characters of a cmap are read: all of Unicode, once.
+const maxCodes = 0x110000
 
 type nameRecord struct {
 	platformID, specificID, languageID, nameID int
-	str                                        []rune
+	str                                        []byte // UTF-16
 }
 
 type component struct {
@@ -71,12 +69,14 @@ type File struct {
 	hmtx      [][2]int
 	loca      []int
 	glyphs    []glyph
-	cmap      []cmapSubtable
+	cmap      *GlyphMap // nil without a Unicode subtable
 	nameFmt   int
 	nameIDs   []int
 	names     map[int]nameRecord
 	subset    []int
 	glyphsAll []int
+
+	components int // read for the subset, in all composite glyphs
 
 	// Set while encoding: maxp.numGlyphs and the loca offsets of the new file
 	numGlyphsOut int
@@ -259,7 +259,9 @@ func (f *File) parseComposite(g *glyph) {
 			c.a, c.b, c.c, c.d = float64(r.i16()), float64(r.i16()), float64(r.i16()), float64(r.i16())
 		}
 		g.components = append(g.components, c)
-		if flags&0x0020 == 0 {
+		f.components++
+		// A component takes six bytes or more, so more than that are read over and over
+		if flags&0x0020 == 0 || f.components > len(r.data)/6 {
 			break
 		}
 	}
@@ -271,70 +273,65 @@ func (f *File) parseComposite(g *glyph) {
 	g.parsed = true
 }
 
-// glyphIDs is getGlyphIDs: the components of a composite glyph, recursively.
-func (f *File) glyphIDs(gid int, out []int) []int {
-	if gid < 0 || gid >= len(f.glyphs) {
-		return out
+// componentsOf returns the components of a glyph, which it parses when the glyph is composite.
+func (f *File) componentsOf(gid int) []component {
+	if gid < 0 || gid >= len(f.glyphs) || !f.glyphs[gid].composite {
+		return nil
 	}
 	g := &f.glyphs[gid]
-	if !g.composite {
-		return out
-	}
-	if len(g.components) == 0 {
-		f.parseComposite(g)
-	}
-	for _, c := range g.components {
-		out = append(out, c.glyphIndex)
-		if c.glyphIndex != gid {
-			out = f.glyphIDs(c.glyphIndex, out)
-		}
-	}
-	return out
+	f.parseComposite(g)
+	return g.components
 }
 
+// parseCmap reads the subtable that getUnicodeCharMap picks: the first Unicode (platform 0) or Windows Unicode BMP
+// (3, 1) one, of those in a format php-font-lib reads.
 func (f *File) parseCmap(e entry) {
 	r := &f.r
-	r.seek(e.offset)
-	r.u16()
+	r.seek(e.offset + 2)
 	n := r.u16()
-	subs := make([]cmapSubtable, n)
-	for i := range subs {
-		subs[i] = cmapSubtable{platformID: r.u16(), specificID: r.u16(), offset: r.u32()}
-	}
-	for i := range subs {
-		s := &subs[i]
-		r.seek(e.offset + s.offset)
-		s.format = r.u16()
-		switch s.format {
+	for i := range n {
+		r.seek(e.offset + 4 + i*8)
+		platformID, specificID, offset := r.u16(), r.u16(), r.u32()
+		if platformID != 0 && (platformID != 3 || specificID != 1) {
+			continue
+		}
+		r.seek(e.offset + offset)
+		switch r.u16() {
 		case 0, 6, 8, 10, 13, 14:
-			s.format = -1 // dropped
+			continue // dropped
 		case 4:
-			f.parseCmap4(s)
+			f.cmap = f.parseCmap4()
 		case 12:
-			r.u16()
-			r.u32()
-			r.u32()
-			ngroups := r.u32()
-			m := newGlyphMap()
-			for range ngroups {
-				start, end, gid := r.u32(), r.u32(), r.u32()
-				for c := start; c <= end; c++ {
-					m.set(c, gid)
-					gid++
-				}
-			}
-			s.glyphs = m
+			f.cmap = f.parseCmap12()
+		default:
+			f.cmap = newGlyphMap()
+		}
+		return
+	}
+}
+
+// parseCmap12 reads a format 12 subtable; the reader is past the format.
+func (f *File) parseCmap12() *GlyphMap {
+	r := &f.r
+	r.u16()
+	r.u32()
+	r.u32()
+	ngroups := r.u32()
+	m := newGlyphMap()
+	left := maxCodes
+	for range min(ngroups, max(len(r.data)-r.pos, 0)/12+2) {
+		start, end, gid := r.u32(), r.u32(), r.u32()
+		for c := start; c <= end && left > 0; c++ {
+			m.set(c, gid)
+			gid++
+			left--
 		}
 	}
-	for _, s := range subs {
-		if s.format != -1 {
-			f.cmap = append(f.cmap, s)
-		}
-	}
+	return m
 }
 
 // parseCmap4 reads a format 4 subtable; the reader is past the format.
-func (f *File) parseCmap4(s *cmapSubtable) {
+func (f *File) parseCmap4() *GlyphMap {
 	r := &f.r
 	r.u16() // length
 	r.u16() // language
@@ -349,9 +346,11 @@ func (f *File) parseCmap4(s *cmapSubtable) {
 	roStart := r.pos
 	idRangeOffset := r.u16s(segCount)
 	m := newGlyphMap()
+	left := maxCodes
 	for i := range segCount {
 		c1, c2, d, ro := startCode[i], endCode[i], idDelta[i], idRangeOffset[i]
-		for c := c1; c <= c2; c++ {
+		for c := c1; c <= c2 && left > 0; c++ {
+			left--
 			if c == 0xFFFF {
 				continue
 			}
@@ -368,21 +367,11 @@ func (f *File) parseCmap4(s *cmapSubtable) {
 			m.set(c, gid)
 		}
 	}
-	s.glyphs = m
+	return m
 }
 
-// UnicodeCharMap is getUnicodeCharMap: the first Unicode (platform 0) or Windows Unicode BMP (3, 1) subtable.
-func (f *File) UnicodeCharMap() *GlyphMap {
-	for _, s := range f.cmap {
-		if s.platformID == 0 || s.platformID == 3 && s.specificID == 1 {
-			if s.glyphs == nil {
-				return newGlyphMap()
-			}
-			return s.glyphs
-		}
-	}
-	return nil
-}
+// UnicodeCharMap is getUnicodeCharMap: the characters of the font, or nil when it has no Unicode subtable.
+func (f *File) UnicodeCharMap() *GlyphMap { return f.cmap }
 
 func (f *File) parseName(e entry) {
 	r := &f.r
@@ -402,7 +391,7 @@ func (f *File) parseName(e entry) {
 	f.names = map[int]nameRecord{}
 	for _, rc := range recs {
 		r.seek(e.offset + stringOffset + rc.offset)
-		rc.str = decodeUTF16(r.read(rc.length))
+		rc.str = r.read(rc.length)
 		if _, ok := f.names[rc.nameID]; !ok {
 			f.nameIDs = append(f.nameIDs, rc.nameID)
 		}
@@ -474,14 +463,12 @@ func (f *File) SetSubset(codes []int) {
 		gids = append(gids, gid)
 	}
 	if len(f.glyphs) > 0 {
-		var comps []int
-		for _, g := range gids {
-			comps = f.glyphIDs(g, comps)
-		}
-		for _, g := range comps {
-			if !set[g] {
-				set[g] = true
-				gids = append(gids, g)
+		for i := 0; i < len(gids); i++ {
+			for _, c := range f.componentsOf(gids[i]) {
+				if g := c.glyphIndex; !set[g] {
+					set[g] = true
+					gids = append(gids, g)
+				}
 			}
 		}
 		sort.Ints(gids)
