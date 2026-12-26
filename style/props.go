@@ -406,3 +406,127 @@ func phpMul(a, b Value) Value {
 	}
 	return af * bf
 }
+
+// propIndex is the ID-indexed view of the lookup tables above. The string
+// tables stay the source (their entries are declared with recognisable PHP
+// names); this gives the store and the hot paths O(1) lookups by propID.
+// Names without an ID (the dashed dependency-map quirks) are skipped: their
+// map operations can never match a stored key.
+type propIndex struct {
+	shorthand  [][]propID
+	setters    []func(*Style, string) map[string]Value
+	getters    []func(*Style, Value) (Value, error)
+	computers  []func(*Style, string) Value
+	dependency [][]propID
+	inherited  []bool
+	dependent  []bool
+}
+
+// pidx is the ID-indexed view of the string tables. It is built with the
+// defaults on first use, after the package init functions have filled the
+// dispatch tables.
+var pidx propIndex
+
+func buildPropIndex() propIndex {
+	p := propIndex{
+		shorthand:  make([][]propID, numCanonicalProp),
+		setters:    make([]func(*Style, string) map[string]Value, numCanonicalProp),
+		getters:    make([]func(*Style, Value) (Value, error), numCanonicalProp),
+		computers:  make([]func(*Style, string) Value, numCanonicalProp),
+		dependency: make([][]propID, numCanonicalProp),
+		inherited:  make([]bool, numCanonicalProp),
+		dependent:  make([]bool, numCanonicalProp),
+	}
+	for name, subs := range propsShorthand {
+		ids := make([]propID, 0, len(subs))
+		for _, sub := range subs {
+			ids = append(ids, mustPropID(sub))
+		}
+		p.shorthand[mustPropID(name)] = ids
+	}
+	for name, fn := range setters {
+		p.setters[mustPropID(name)] = fn
+	}
+	for name, fn := range getters {
+		p.getters[mustPropID(name)] = fn
+	}
+	for name, fn := range computers {
+		p.computers[mustPropID(name)] = fn
+	}
+	for name, deps := range dependencyMap {
+		ids := make([]propID, 0, len(deps))
+		for _, dep := range deps {
+			if id, ok := nameToID[dep]; ok {
+				ids = append(ids, id)
+			}
+		}
+		p.dependency[mustPropID(name)] = ids
+	}
+	for name := range inheritedProps {
+		p.inherited[mustPropID(name)] = true
+	}
+	for name := range dependentProps {
+		if id, ok := nameToID[name]; ok {
+			p.dependent[id] = true
+		}
+	}
+	return p
+}
+
+// shorthandOf returns the sub-properties of a shorthand, or nil.
+func shorthandOf(id propID) []propID {
+	if int(id) < len(pidx.shorthand) {
+		return pidx.shorthand[id]
+	}
+	return nil
+}
+
+// setterOf returns the shorthand setter of a property, or nil.
+func setterOf(id propID) func(*Style, string) map[string]Value {
+	if int(id) < len(pidx.setters) {
+		return pidx.setters[id]
+	}
+	return nil
+}
+
+// getterOf returns the used-value getter of a property, or nil.
+func getterOf(id propID) func(*Style, Value) (Value, error) {
+	if int(id) < len(pidx.getters) {
+		return pidx.getters[id]
+	}
+	return nil
+}
+
+// computerOf returns the value computer of a property, or nil.
+func computerOf(id propID) func(*Style, string) Value {
+	if int(id) < len(pidx.computers) {
+		return pidx.computers[id]
+	}
+	return nil
+}
+
+// dependencyOf returns the dependent properties of a property.
+func dependencyOf(id propID) []propID {
+	if int(id) < len(pidx.dependency) {
+		return pidx.dependency[id]
+	}
+	return nil
+}
+
+// inheritedByID is Style::$_inherited.
+func inheritedByID(id propID) bool {
+	return int(id) < len(pidx.inherited) && pidx.inherited[id]
+}
+
+// dependentByID is Style::$_dependent_props.
+func dependentByID(id propID) bool {
+	return int(id) < len(pidx.dependent) && pidx.dependent[id]
+}
+
+// defaultsFor is the initial value of a property (null for custom properties).
+func defaultsFor(id propID) Value {
+	if int(id) < len(defaultsByID) {
+		return defaultsByID[id]
+	}
+	return nil
+}

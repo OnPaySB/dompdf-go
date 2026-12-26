@@ -103,20 +103,24 @@ func (c *Config) Warn(msg string) {
 var (
 	defaultsOnce  sync.Once
 	defaultsVals  map[string]Value
+	defaultsByID  []Value // parallel to defaultsTable
 	defaultsOrder []string
 )
 
 func initDefaults(defaultFont string) {
 	defaultsOnce.Do(func() {
 		defaultsVals = make(map[string]Value, len(defaultsTable))
-		for _, e := range defaultsTable {
+		defaultsByID = make([]Value, len(defaultsTable))
+		for i, e := range defaultsTable {
 			v := e.val
 			if e.prop == "font_family" {
 				v = defaultFont
 			}
 			defaultsVals[e.prop] = v
+			defaultsByID[i] = v
 			defaultsOrder = append(defaultsOrder, e.prop)
 		}
+		pidx = buildPropIndex()
 	})
 }
 
@@ -127,68 +131,65 @@ type maybeVal struct {
 	ok bool
 }
 
-// orderedMap mirrors a PHP array's insertion order with array_key_exists and
-// isset semantics.
-type orderedMap struct {
-	keys []string
-	m    map[string]Value
-	has  map[string]bool
-}
+// Fixed property IDs of the hot internal paths, resolved once at init.
+var (
+	idFontSize, idFontFamily, idPosition, idFloat       propID
+	idWordBreak, idOverflowWrap                         propID
+	idMarginBottom, idPaddingBottom                     propID
+	idBorderBottomWidth, idBorderBottomStyle            propID
+	idBorderTopLeftRadius, idBorderTopRightRadius       propID
+	idBorderBottomLeftRadius, idBorderBottomRightRadius propID
+	sideWidthIDs, sideStyleIDs, sideColorIDs            [4]propID
+)
 
-func newOrderedMap() *orderedMap {
-	return &orderedMap{m: map[string]Value{}, has: map[string]bool{}}
-}
-
-func (o *orderedMap) set(k string, v Value) {
-	if !o.has[k] {
-		o.keys = append(o.keys, k)
+func init() {
+	idFontSize = mustPropID("font_size")
+	idFontFamily = mustPropID("font_family")
+	idPosition = mustPropID("position")
+	idFloat = mustPropID("float")
+	idWordBreak = mustPropID("word_break")
+	idOverflowWrap = mustPropID("overflow_wrap")
+	idMarginBottom = mustPropID("margin_bottom")
+	idPaddingBottom = mustPropID("padding_bottom")
+	idBorderBottomWidth = mustPropID("border_bottom_width")
+	idBorderBottomStyle = mustPropID("border_bottom_style")
+	idBorderTopLeftRadius = mustPropID("border_top_left_radius")
+	idBorderTopRightRadius = mustPropID("border_top_right_radius")
+	idBorderBottomLeftRadius = mustPropID("border_bottom_left_radius")
+	idBorderBottomRightRadius = mustPropID("border_bottom_right_radius")
+	for i, side := range []string{"top", "right", "bottom", "left"} {
+		sideWidthIDs[i] = mustPropID("border_" + side + "_width")
+		sideStyleIDs[i] = mustPropID("border_" + side + "_style")
+		sideColorIDs[i] = mustPropID("border_" + side + "_color")
 	}
-	o.has[k] = true
-	o.m[k] = v
 }
 
-func (o *orderedMap) del(k string) {
-	if !o.has[k] {
-		return
-	}
-	delete(o.has, k)
-	delete(o.m, k)
-	for i, key := range o.keys {
-		if key == k {
-			o.keys = append(o.keys[:i], o.keys[i+1:]...)
-			break
+// containsID reports whether a propID list holds an ID.
+func containsID(list []propID, id propID) bool {
+	for _, v := range list {
+		if v == id {
+			return true
 		}
 	}
-}
-
-// exists is PHP's array_key_exists.
-func (o *orderedMap) exists(k string) bool { return o.has[k] }
-
-// isset is PHP's isset: present and not null.
-func (o *orderedMap) isset(k string) bool { return o.has[k] && o.m[k] != nil }
-
-func (o *orderedMap) get(k string) Value {
-	if !o.has[k] {
-		return nil
-	}
-	return o.m[k]
+	return false
 }
 
 // Style is Dompdf\Css\Style: a set of CSS properties with PHP's string-first
-// value flow (specified, computed and used values resolved lazily).
+// value flow (specified, computed and used values resolved lazily). The
+// property maps are propMap: interned IDs in insertion order.
 type Style struct {
 	cfg    *Config
 	origin int
 
 	mediaQueries MediaQueries
 
-	importantProps   *orderedMap
-	props            *orderedMap // _props
-	propsSpecified   *orderedMap
-	propsComputed    map[string]maybeVal
-	propsUsed        map[string]Value // isset semantics: nil deletes
-	nonFinalUsed     map[string]bool
-	propStack        []string
+	importantProps   propMap // presence-only
+	props            propMap // _props
+	propsSpecified   propMap // presence-only
+	propsComputed    propMap
+	propsUsed        propMap
+	nonFinalUsed     propMap // presence-only
+	propStack        []propID
 	varStack         []string
 	parentStyle      *Style
 	frame            any
@@ -202,17 +203,30 @@ type Style struct {
 func New(cfg *Config, origin int) *Style {
 	initDefaults(cfg.DefaultFont)
 	cfg.initLengths()
+	// The maps allocate on first write; a fresh Style is one allocation.
 	s := &Style{
 		cfg:            cfg,
 		origin:         origin,
-		importantProps: newOrderedMap(),
-		props:          newOrderedMap(),
-		propsSpecified: newOrderedMap(),
-		propsComputed:  map[string]maybeVal{},
-		propsUsed:      map[string]Value{},
-		nonFinalUsed:   map[string]bool{},
+		importantProps: propMap{presenceOnly: true},
+		propsSpecified: propMap{presenceOnly: true},
+		nonFinalUsed:   propMap{presenceOnly: true},
 	}
 	return s
+}
+
+// setComputed records a computed value.
+func (s *Style) setComputed(prop propID, v Value) {
+	s.propsComputed.set(prop, v)
+}
+
+// setUsed records a used value.
+func (s *Style) setUsed(prop propID, v Value) {
+	s.propsUsed.set(prop, v)
+}
+
+// setNonFinal marks a used value as non-final.
+func (s *Style) setNonFinal(prop propID) {
+	s.nonFinalUsed.set(prop, true)
 }
 
 // DefaultsOrder lists the property names of the defaults table in PHP order.
@@ -223,19 +237,31 @@ func DefaultsOrder() []string {
 
 // PropKeys lists the properties set on the style in _props order.
 func (s *Style) PropKeys() []string {
-	return append([]string{}, s.props.keys...)
+	names := make([]string, len(s.props.e))
+	for i, ent := range s.props.e {
+		names[i] = propName(ent.id)
+	}
+	return names
 }
 
 // PropsSpecified lists the properties set directly (or via shorthand) in
 // _props_specified order.
 func (s *Style) PropsSpecified() []string {
-	return append([]string{}, s.propsSpecified.keys...)
+	names := make([]string, len(s.propsSpecified.e))
+	for i, ent := range s.propsSpecified.e {
+		names[i] = propName(ent.id)
+	}
+	return names
 }
 
 // ImportantProps lists the properties set via !important declarations in
 // _important_props order.
 func (s *Style) ImportantProps() []string {
-	return append([]string{}, s.importantProps.keys...)
+	names := make([]string, len(s.importantProps.e))
+	for i, ent := range s.importantProps.e {
+		names[i] = propName(ent.id)
+	}
+	return names
 }
 
 // Config returns the environment of the style.
@@ -251,13 +277,13 @@ func (s *Style) IsCustomProperty(prop string) bool { return IsCustomProperty(pro
 
 // IsAbsolute is Style::is_absolute.
 func (s *Style) IsAbsolute() bool {
-	position := s.mustGet("position")
+	position := s.mustGetID(idPosition)
 	return position == "absolute" || position == "fixed"
 }
 
 // IsInFlow is Style::is_in_flow.
 func (s *Style) IsInFlow() bool {
-	f := s.mustGet("float")
+	f := s.mustGetID(idFloat)
 	return f == "none" && !s.IsAbsolute()
 }
 
@@ -290,19 +316,10 @@ func (s *Style) Clone() *Style {
 	c.importantProps = s.importantProps.clone()
 	c.props = s.props.clone()
 	c.propsSpecified = s.propsSpecified.clone()
-	c.propsComputed = make(map[string]maybeVal, len(s.propsComputed))
-	for k, v := range s.propsComputed {
-		c.propsComputed[k] = v
-	}
-	c.propsUsed = make(map[string]Value, len(s.propsUsed))
-	for k, v := range s.propsUsed {
-		c.propsUsed[k] = v
-	}
-	c.nonFinalUsed = make(map[string]bool, len(s.nonFinalUsed))
-	for k := range s.nonFinalUsed {
-		c.nonFinalUsed[k] = true
-	}
-	c.propStack = append([]string(nil), s.propStack...)
+	c.propsComputed = s.propsComputed.clone()
+	c.propsUsed = s.propsUsed.clone()
+	c.nonFinalUsed = s.nonFinalUsed.clone()
+	c.propStack = append([]propID(nil), s.propStack...)
 	c.varStack = append([]string(nil), s.varStack...)
 	if s.hasBorderRadius != nil {
 		v := *s.hasBorderRadius
@@ -315,44 +332,40 @@ func (s *Style) Clone() *Style {
 	return &c
 }
 
-// clone copies an orderedMap as PHP array assignment does.
-func (o *orderedMap) clone() *orderedMap {
-	c := &orderedMap{
-		keys: append([]string(nil), o.keys...),
-		m:    make(map[string]Value, len(o.m)),
-		has:  make(map[string]bool, len(o.has)),
-	}
-	for k, v := range o.m {
-		c.m[k] = v
-	}
-	for k, v := range o.has {
-		c.has[k] = v
-	}
-	return c
-}
-
 // Reset is Style::reset: clear all non-final used values.
 func (s *Style) Reset() {
-	for prop := range s.nonFinalUsed {
-		delete(s.propsUsed, prop)
+	if len(s.nonFinalUsed.e) == 0 {
+		return
 	}
-	s.nonFinalUsed = map[string]bool{}
+	for _, ent := range s.nonFinalUsed.e {
+		s.propsUsed.del(ent.id)
+	}
+	s.nonFinalUsed = propMap{presenceOnly: true}
 }
 
 // ClearImportant is Style::clear_important.
 func (s *Style) ClearImportant() {
-	s.importantProps = newOrderedMap()
+	s.importantProps = propMap{presenceOnly: true}
 }
 
 // ClearCache is Style::clear_cache.
 func (s *Style) ClearCache(prop string) {
-	if prop == "border_top_left_radius" || prop == "border_top_right_radius" ||
-		prop == "border_bottom_left_radius" || prop == "border_bottom_right_radius" {
+	id, ok := resolveProp(prop)
+	if !ok {
+		return
+	}
+	s.clearCache(id)
+}
+
+// clearCache is Style::clear_cache for an interned property.
+func (s *Style) clearCache(prop propID) {
+	if prop == idBorderTopLeftRadius || prop == idBorderTopRightRadius ||
+		prop == idBorderBottomLeftRadius || prop == idBorderBottomRightRadius {
 		s.hasBorderRadius = nil
 		s.resolvedBorderRb = nil
 	}
-	if prop == "margin_bottom" || prop == "padding_bottom" ||
-		prop == "border_bottom_width" || prop == "border_bottom_style" {
+	if prop == idMarginBottom || prop == idPaddingBottom ||
+		prop == idBorderBottomWidth || prop == idBorderBottomStyle {
 		s.computedBottom = maybeVal{}
 	}
 }
@@ -360,19 +373,24 @@ func (s *Style) ClearCache(prop string) {
 // SetProp is Style::set_prop: set a property from a value declaration.
 func (s *Style) SetProp(prop string, val Value, important, clearDependencies bool) {
 	// Skip some checks for CSS custom properties.
-	if !IsCustomProperty(prop) {
-		prop = strings.ReplaceAll(prop, "-", "_")
-		if alias, ok := propsAlias[prop]; ok {
-			prop = alias
-		}
-		if _, ok := defaultsVals[prop]; !ok {
-			if !s.cfg.Silent {
-				s.cfg.warn("'" + prop + "' is not a recognized CSS property.")
-			}
-			return
-		}
+	if IsCustomProperty(prop) {
+		s.setProp(internCustom(prop), val, important, clearDependencies)
+		return
 	}
-	s.propsSpecified.set(prop, true)
+	prop = strings.ReplaceAll(prop, "-", "_")
+	id, ok := nameToID[prop]
+	if !ok {
+		if !s.cfg.Silent {
+			s.cfg.warn("'" + prop + "' is not a recognized CSS property.")
+		}
+		return
+	}
+	s.setProp(id, val, important, clearDependencies)
+}
+
+// setProp is SetProp for an interned property.
+func (s *Style) setProp(id propID, val Value, important, clearDependencies bool) {
+	s.propsSpecified.set(id, true)
 
 	// Trim declarations unconditionally, but only lower-case for comparison
 	// with the general keywords.
@@ -385,11 +403,11 @@ func (s *Style) SetProp(prop string, val Value, important, clearDependencies boo
 		val = str
 	}
 
-	if _, ok := propsShorthand[prop]; ok {
+	if subs := shorthandOf(id); subs != nil {
 		// Shorthand properties directly set their respective sub-properties
 		if val == "initial" || val == "inherit" || val == "unset" {
-			for _, subProp := range propsShorthand[prop] {
-				s.SetProp(subProp, val, important, clearDependencies)
+			for _, subProp := range subs {
+				s.setProp(subProp, val, important, clearDependencies)
 			}
 		} else {
 			// Resolve the CSS custom property value(s).
@@ -397,14 +415,14 @@ func (s *Style) SetProp(prop string, val Value, important, clearDependencies boo
 			// Always set the specified value for properties that use CSS
 			// variables so that an invalid initial value does not prevent
 			// re-computation later.
-			s.props.set(prop, val)
+			s.props.set(id, val)
 
 			matches := matchAllCSSVar(str)
 			for _, m := range matches {
 				if s.parseVar(m) == nil {
 					// unset specified as for specific prop under expectation
 					// it will be overridden
-					for _, subProp := range propsShorthand[prop] {
+					for _, subProp := range subs {
 						s.propsSpecified.del(subProp)
 					}
 					return
@@ -412,42 +430,42 @@ func (s *Style) SetProp(prop string, val Value, important, clearDependencies boo
 			}
 			val = replaceAllCSSVar(str, s)
 
-			if setter, ok := setters[prop]; ok {
+			if setter := setterOf(id); setter != nil {
 				values := setter(s, phpStringify(val))
 				if len(values) == 0 {
 					return
 				}
 				// Each missing sub-property is assigned its initial value
-				for _, subProp := range propsShorthand[prop] {
-					subVal, ok := values[subProp]
+				for _, subProp := range subs {
+					subVal, ok := values[propName(subProp)]
 					if !ok || subVal == nil {
-						subVal = defaultsVals[subProp]
+						subVal = defaultsFor(subProp)
 					}
-					s.SetProp(subProp, subVal, important, clearDependencies)
+					s.setProp(subProp, subVal, important, clearDependencies)
 					s.propsSpecified.del(subProp)
 				}
 			}
 		}
 	} else {
 		// Legacy support for `word-break: break-word`
-		if prop == "word_break" {
+		if id == idWordBreak {
 			if str, ok := val.(string); ok && strings.EqualFold(str, "break-word") {
 				val = "normal"
-				s.SetProp("overflow_wrap", "anywhere", important, clearDependencies)
+				s.setProp(idOverflowWrap, "anywhere", important, clearDependencies)
 			}
 		}
 
 		// `!important` declarations take precedence over normal ones
-		if !important && s.importantProps.isset(prop) {
+		if !important && s.importantProps.isset(id) {
 			return
 		}
 		if important {
-			s.importantProps.set(prop, true)
+			s.importantProps.set(id, true)
 		}
 
 		// https://www.w3.org/TR/css-cascade-3/#inherit-initial
 		if val == "unset" {
-			if inheritedProps[prop] || IsCustomProperty(prop) {
+			if inheritedByID(id) || isCustom(id) {
 				val = "inherit"
 			} else {
 				val = "initial"
@@ -455,53 +473,58 @@ func (s *Style) SetProp(prop string, val Value, important, clearDependencies boo
 		}
 
 		// https://www.w3.org/TR/css-cascade-3/#valdef-all-initial
-		if val == "initial" && !IsCustomProperty(prop) {
-			val = defaultsVals[prop]
+		if val == "initial" && !isCustom(id) {
+			val = defaultsFor(id)
 		}
 
 		// Always set the specified value for properties that use CSS
 		// variables so that an invalid initial value does not prevent
 		// re-computation later.
 		if str, ok := val.(string); ok && matchCSSVar(str) {
-			s.props.set(prop, val)
+			s.props.set(id, val)
 		}
 
-		computed := s.computeProp(prop, val)
+		computed := s.computeProp(id, val)
 
 		// Skip invalid declarations
 		if computed == nil {
 			return
 		}
 
-		s.props.set(prop, val)
-		s.propsComputed[prop] = maybeVal{computed, true}
-		delete(s.propsUsed, prop)
+		s.props.set(id, val)
+		s.setComputed(id, computed)
+		s.propsUsed.del(id)
 
 		// TODO: this should be a directed dependency map
-		if IsCustomProperty(prop) && !containsString(s.propStack, prop) {
-			s.propStack = append(s.propStack, prop)
-			specifiedProps := [][2]Value{}
-			for _, key := range s.props.keys {
-				if s.propsSpecified.isset(key) {
-					specifiedProps = append(specifiedProps, [2]Value{key, s.props.get(key)})
+		if isCustom(id) && !containsID(s.propStack, id) {
+			s.propStack = append(s.propStack, id)
+			customName := propName(id)
+			type specProp struct {
+				id   propID
+				name string
+				val  Value
+			}
+			specifiedProps := []specProp{}
+			for _, ent := range s.props.e {
+				if s.propsSpecified.isset(ent.id) {
+					specifiedProps = append(specifiedProps, specProp{ent.id, propName(ent.id), ent.v})
 				}
 			}
-			for _, kv := range specifiedProps {
-				specifiedProp, _ := kv[0].(string)
-				specifiedValue := kv[1]
+			for _, sp := range specifiedProps {
+				specifiedProp, specifiedValue := sp.id, sp.val
 				usesVar := false
-				if IsCustomProperty(specifiedProp) {
+				if isCustom(specifiedProp) {
 					if str, ok := specifiedValue.(string); ok {
-						usesVar = strings.Contains(str, "var("+prop)
+						usesVar = strings.Contains(str, "var("+customName)
 					}
 				}
-				if !IsCustomProperty(specifiedProp) || usesVar {
-					s.SetProp(specifiedProp, specifiedValue, s.importantProps.isset(specifiedProp), true)
-					if subs, ok := propsShorthand[specifiedProp]; ok {
+				if !isCustom(specifiedProp) || usesVar {
+					s.setProp(specifiedProp, specifiedValue, s.importantProps.isset(specifiedProp), true)
+					if subs := shorthandOf(specifiedProp); subs != nil {
 						for _, subProp := range subs {
-							for _, kv2 := range specifiedProps {
-								if kv2[0] == subProp {
-									s.SetProp(subProp, kv2[1], s.importantProps.isset(subProp), true)
+							for _, sp2 := range specifiedProps {
+								if sp2.id == subProp {
+									s.setProp(subProp, sp2.val, s.importantProps.isset(subProp), true)
 									break
 								}
 							}
@@ -515,103 +538,116 @@ func (s *Style) SetProp(prop string, val Value, important, clearDependencies boo
 		if clearDependencies {
 			// Clear the computed values of any dependent properties, so they
 			// can be re-computed
-			for _, dependent := range dependencyMap[prop] {
-				delete(s.propsComputed, dependent)
-				delete(s.propsUsed, dependent)
+			for _, dependent := range dependencyOf(id) {
+				s.propsComputed.del(dependent)
+				s.propsUsed.del(dependent)
 			}
-			s.ClearCache(prop)
+			s.clearCache(id)
 		}
 	}
 }
 
 // GetSpecified is Style::get_specified.
 func (s *Style) GetSpecified(prop string) (Value, error) {
-	if alias, ok := propsAlias[prop]; ok {
-		prop = alias
-	}
-	if _, ok := defaultsVals[prop]; !ok && !IsCustomProperty(prop) {
+	id, ok := resolveProp(prop)
+	if !ok {
 		return nil, errors.New("'" + prop + "' is not a recognized CSS property.")
 	}
-	if s.props.isset(prop) {
-		return s.props.get(prop), nil
+	return s.getSpecified(id), nil
+}
+
+// getSpecified is GetSpecified for an interned property.
+func (s *Style) getSpecified(id propID) Value {
+	if s.props.isset(id) {
+		return s.props.get(id)
 	}
-	return defaultsVals[prop], nil
+	return defaultsFor(id)
 }
 
 // Set is Style::__set: set a property to its final value.
 func (s *Style) Set(prop string, val Value) error {
-	if alias, ok := propsAlias[prop]; ok {
-		prop = alias
-	}
-	if _, ok := defaultsVals[prop]; !ok && !IsCustomProperty(prop) {
+	id, ok := resolveProp(prop)
+	if !ok {
 		return errors.New("'" + prop + "' is not a recognized CSS property.")
 	}
-	if subs, ok := propsShorthand[prop]; ok {
+	return s.set(id, val)
+}
+
+// set is Set for an interned property.
+func (s *Style) set(id propID, val Value) error {
+	if subs := shorthandOf(id); subs != nil {
 		for _, subProp := range subs {
-			if err := s.Set(subProp, val); err != nil {
+			if err := s.set(subProp, val); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	s.props.set(prop, val)
-	s.propsComputed[prop] = maybeVal{val, true}
+	s.props.set(id, val)
+	s.setComputed(id, val)
 	if val == nil {
-		delete(s.propsUsed, prop)
+		s.propsUsed.del(id)
 	} else {
-		s.propsUsed[prop] = val
+		s.setUsed(id, val)
 	}
-	s.ClearCache(prop)
+	s.clearCache(id)
 	return nil
 }
 
-// SetUsed is Style::set_used: set the used value of a property.
+// SetUsed is Style::set_used: set the used value of a property. Unlike the
+// other accessors it does not accept custom properties.
 func (s *Style) SetUsed(prop string, val Value) error {
-	if alias, ok := propsAlias[prop]; ok {
-		prop = alias
-	}
-	if _, ok := defaultsVals[prop]; !ok {
+	id, ok := nameToID[prop]
+	if !ok {
 		return errors.New("'" + prop + "' is not a recognized CSS property.")
 	}
-	if subs, ok := propsShorthand[prop]; ok {
+	return s.setUsedTo(id, val)
+}
+
+// setUsedTo is SetUsed for an interned property.
+func (s *Style) setUsedTo(id propID, val Value) error {
+	if subs := shorthandOf(id); subs != nil {
 		for _, subProp := range subs {
-			if err := s.SetUsed(subProp, val); err != nil {
+			if err := s.setUsedTo(subProp, val); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	if val == nil {
-		delete(s.propsUsed, prop)
+		s.propsUsed.del(id)
 	} else {
-		s.propsUsed[prop] = val
+		s.setUsed(id, val)
 	}
-	s.nonFinalUsed[prop] = true
+	s.setNonFinal(id)
 	return nil
 }
 
 // Get is Style::__get: the used or computed value of a property.
 func (s *Style) Get(prop string) (Value, error) {
-	if alias, ok := propsAlias[prop]; ok {
-		prop = alias
-	}
-	if _, ok := defaultsVals[prop]; !ok && !IsCustomProperty(prop) {
+	id, ok := resolveProp(prop)
+	if !ok {
 		return nil, errors.New("'" + prop + "' is not a recognized CSS property.")
 	}
-	if v, ok := s.propsUsed[prop]; ok {
+	return s.get(id)
+}
+
+// get is Get for an interned property.
+func (s *Style) get(id propID) (Value, error) {
+	if v, ok := s.propsUsed.lookup(id); ok {
 		return v, nil
 	}
 
-	if subs, ok := propsShorthand[prop]; ok {
+	if subs := shorthandOf(id); subs != nil {
 		// Don't cache shorthand values, always use getter. If no dedicated
 		// getter exists, use a simple fallback getter concatenating all
 		// sub-property values
-		if getter, ok := getters[prop]; ok {
+		if getter := getterOf(id); getter != nil {
 			return getter(s, nil)
 		}
 		parts := make([]string, len(subs))
 		for i, subProp := range subs {
-			v, err := s.Get(subProp)
+			v, err := s.get(subProp)
 			if err != nil {
 				return nil, err
 			}
@@ -624,9 +660,9 @@ func (s *Style) Get(prop string) (Value, error) {
 		return strings.Join(parts, " "), nil
 	}
 
-	computed := s.computed(prop)
+	computed := s.computed(id)
 	var used Value
-	if getter, ok := getters[prop]; ok {
+	if getter := getterOf(id); getter != nil {
 		v, err := getter(s, computed)
 		if err != nil {
 			return nil, err
@@ -636,9 +672,9 @@ func (s *Style) Get(prop string) (Value, error) {
 		used = computed
 	}
 	if used == nil {
-		delete(s.propsUsed, prop)
+		s.propsUsed.del(id)
 	} else {
-		s.propsUsed[prop] = used
+		s.setUsed(id, used)
 	}
 	return used, nil
 }
@@ -652,15 +688,32 @@ func (s *Style) mustGet(prop string) Value {
 	return v
 }
 
-// ComputeProp is Style::compute_prop.
-func (s *Style) ComputeProp(prop string, val Value) Value { return s.computeProp(prop, val) }
+// mustGetID is mustGet for the interned internal properties.
+func (s *Style) mustGetID(id propID) Value {
+	v, err := s.get(id)
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
 
-func (s *Style) computeProp(prop string, val Value) Value {
+// ComputeProp is Style::compute_prop.
+func (s *Style) ComputeProp(prop string, val Value) Value {
+	if id, ok := exactPropID(prop); ok {
+		return s.computeProp(id, val)
+	}
+	// Unknown names have no computer and no defaults: `inherit` computes to
+	// null, other strings lower-case, as compute_prop does for them.
+	return s.computeUnknown(prop, val)
+}
+
+// computeProp is ComputeProp for an interned property.
+func (s *Style) computeProp(id propID, val Value) Value {
 	// During style merge, the parent style is not available yet, so
 	// temporarily use the initial value for `inherit` properties. The keyword
 	// is properly resolved during inheritance
-	if val == "inherit" && !IsCustomProperty(prop) {
-		val = defaultsVals[prop]
+	if val == "inherit" && !isCustom(id) {
+		val = defaultsFor(id)
 	}
 
 	// Check for values which are already computed
@@ -672,7 +725,7 @@ func (s *Style) computeProp(prop string, val Value) Value {
 	// Resolve the CSS custom property value(s).
 	str = replaceAllCSSVar(str, s)
 
-	if computer, ok := computers[prop]; ok {
+	if computer := computerOf(id); computer != nil {
 		return computer(s, str)
 	}
 	if str != "" {
@@ -681,30 +734,64 @@ func (s *Style) computeProp(prop string, val Value) Value {
 	return nil
 }
 
-// Computed is Style::computed: the computed value of a property.
-func (s *Style) Computed(prop string) Value { return s.computed(prop) }
+// computeUnknown is compute_prop for a name that is neither a defaults-table
+// property nor a custom property (alias names included).
+func (s *Style) computeUnknown(prop string, val Value) Value {
+	if val == "inherit" && !IsCustomProperty(prop) {
+		val = nil
+	}
+	str, ok := val.(string)
+	if !ok {
+		return val
+	}
+	str = replaceAllCSSVar(str, s)
+	if str != "" {
+		return strings.ToLower(str)
+	}
+	return nil
+}
 
-func (s *Style) computed(prop string) Value {
-	if entry, ok := s.propsComputed[prop]; !ok {
-		if !s.props.exists(prop) && IsCustomProperty(prop) {
+// Computed is Style::computed: the computed value of a property.
+func (s *Style) Computed(prop string) Value {
+	id, ok := exactPropID(prop)
+	if !ok {
+		return nil
+	}
+	return s.computed(id)
+}
+
+// computedByName is Style::computed keyed as its maps are: by the exact
+// defaults-table or custom property name, with alias and unknown names having
+// no computed value.
+func (s *Style) computedByName(name string) Value {
+	id, ok := exactPropID(name)
+	if !ok {
+		return nil
+	}
+	return s.computed(id)
+}
+
+// computed is Computed for an interned property.
+func (s *Style) computed(id propID) Value {
+	if v, ok := s.propsComputed.lookup(id); ok {
+		return v
+	}
+	if !s.props.exists(id) && isCustom(id) {
+		return nil
+	}
+	val := defaultsFor(id)
+	if s.props.isset(id) {
+		val = s.props.get(id)
+	}
+	computed := s.computeProp(id, val)
+	if computed == nil {
+		if isCustom(id) {
 			return nil
 		}
-		val := defaultsVals[prop]
-		if s.props.isset(prop) {
-			val = s.props.get(prop)
-		}
-		computed := s.computeProp(prop, val)
-		if computed == nil {
-			if IsCustomProperty(prop) {
-				return nil
-			}
-			computed = s.computeProp(prop, defaultsVals[prop])
-		}
-		s.propsComputed[prop] = maybeVal{computed, true}
-		return computed
-	} else {
-		return entry.v
+		computed = s.computeProp(id, defaultsFor(id))
 	}
+	s.setComputed(id, computed)
+	return computed
 }
 
 // Inherit is Style::inherit: resolve inherited property values from the parent
@@ -713,57 +800,72 @@ func (s *Style) Inherit(parent *Style) {
 	s.parentStyle = parent
 
 	// Clear the computed font size, as it might depend on the parent font size
-	delete(s.propsComputed, "font_size")
-	delete(s.propsUsed, "font_size")
+	s.propsComputed.del(idFontSize)
+	s.propsUsed.del(idFontSize)
 
 	if parent != nil {
 		// For properties that inherit by default: When the cascade did not
 		// result in a value, inherit the parent value.
-		for _, prop := range parent.props.keys {
+		for _, ent := range parent.props.e {
+			prop := ent.id
 			if s.props.isset(prop) {
 				continue
 			}
-			if !(inheritedProps[prop] || IsCustomProperty(prop)) {
+			if !(inheritedByID(prop) || isCustom(prop)) {
 				continue
 			}
 			parentVal := parent.computed(prop)
-			if IsCustomProperty(prop) {
-				s.SetProp(prop, parentVal, false, true)
+			if isCustom(prop) {
+				s.setProp(prop, parentVal, false, true)
 			} else {
 				s.props.set(prop, parentVal)
-				s.propsComputed[prop] = maybeVal{parentVal, true}
-				delete(s.propsUsed, prop)
+				s.setComputed(prop, parentVal)
+				s.propsUsed.del(prop)
 			}
 		}
 	}
 
-	snapshot := make([][2]Value, 0, len(s.props.keys))
-	for _, prop := range s.props.keys {
-		snapshot = append(snapshot, [2]Value{prop, s.props.get(prop)})
-	}
-	for _, kv := range snapshot {
-		prop, _ := kv[0].(string)
-		val := kv[1]
-		if val != "inherit" {
-			continue
+	// The second pass rewrites "inherit" values; setProp can mutate the key
+	// list (custom properties), so only walk a snapshot when the style has any.
+	hasInherit := false
+	for _, ent := range s.props.e {
+		if ent.v == "inherit" {
+			hasInherit = true
+			break
 		}
-		if parent != nil && parent.props.exists(prop) {
-			parentVal := parent.computed(prop)
-			if IsCustomProperty(prop) {
-				s.SetProp(prop, parentVal, false, true)
-			} else {
-				s.props.set(prop, parentVal)
-				s.propsComputed[prop] = maybeVal{parentVal, true}
-				delete(s.propsUsed, prop)
+	}
+	if hasInherit {
+		type inheritEntry struct {
+			id  propID
+			val Value
+		}
+		snapshot := make([]inheritEntry, 0, len(s.props.e))
+		for _, ent := range s.props.e {
+			snapshot = append(snapshot, inheritEntry{ent.id, ent.v})
+		}
+		for _, e := range snapshot {
+			prop, val := e.id, e.val
+			if val != "inherit" {
+				continue
 			}
-		} else {
-			if IsCustomProperty(prop) {
-				s.SetProp(prop, "unset", false, true)
+			if parent != nil && parent.props.exists(prop) {
+				parentVal := parent.computed(prop)
+				if isCustom(prop) {
+					s.setProp(prop, parentVal, false, true)
+				} else {
+					s.props.set(prop, parentVal)
+					s.setComputed(prop, parentVal)
+					s.propsUsed.del(prop)
+				}
 			} else {
-				// Parent prop not set, use default
-				s.props.set(prop, defaultsVals[prop])
-				delete(s.propsComputed, prop)
-				delete(s.propsUsed, prop)
+				if isCustom(prop) {
+					s.setProp(prop, "unset", false, true)
+				} else {
+					// Parent prop not set, use default
+					s.props.set(prop, defaultsFor(prop))
+					s.propsComputed.del(prop)
+					s.propsUsed.del(prop)
+				}
 			}
 		}
 	}
@@ -771,8 +873,8 @@ func (s *Style) Inherit(parent *Style) {
 
 // Merge is Style::merge: override properties with those of style.
 func (s *Style) Merge(style *Style) {
-	for _, prop := range style.props.keys {
-		val := style.props.get(prop)
+	for _, ent := range style.props.e {
+		prop, val := ent.id, ent.v
 		important := style.importantProps.isset(prop)
 
 		// `!important` declarations take precedence over normal ones
@@ -783,25 +885,25 @@ func (s *Style) Merge(style *Style) {
 			s.importantProps.set(prop, true)
 		}
 
-		if IsCustomProperty(prop) {
-			s.SetProp(prop, val, important, true)
+		if isCustom(prop) {
+			s.setProp(prop, val, important, true)
 		} else {
 			s.props.set(prop, val)
 		}
 
 		// Copy an existing computed value only for non-dependent properties;
 		// otherwise it may be invalid for the current style
-		if !dependentProps[prop] {
-			if entry, ok := style.propsComputed[prop]; ok {
-				s.propsComputed[prop] = entry
-				delete(s.propsUsed, prop)
+		if !dependentByID(prop) {
+			if entry, ok := style.propsComputed.lookup(prop); ok {
+				s.setComputed(prop, entry)
+				s.propsUsed.del(prop)
 			} else {
-				delete(s.propsComputed, prop)
-				delete(s.propsUsed, prop)
+				s.propsComputed.del(prop)
+				s.propsUsed.del(prop)
 			}
 		} else {
-			delete(s.propsComputed, prop)
-			delete(s.propsUsed, prop)
+			s.propsComputed.del(prop)
+			s.propsUsed.del(prop)
 		}
 
 		if style.propsSpecified.isset(prop) {
@@ -810,11 +912,24 @@ func (s *Style) Merge(style *Style) {
 	}
 
 	// re-evaluate CSS variables
-	for _, prop := range append([]string{}, s.props.keys...) {
-		if !IsCustomProperty(prop) {
-			continue
+	hasCustom := false
+	for _, ent := range s.props.e {
+		if isCustom(ent.id) {
+			hasCustom = true
+			break
 		}
-		s.SetProp(prop, s.props.get(prop), s.importantProps.isset(prop), true)
+	}
+	if hasCustom {
+		ids := make([]propID, 0, len(s.props.e))
+		for _, ent := range s.props.e {
+			ids = append(ids, ent.id)
+		}
+		for _, prop := range ids {
+			if !isCustom(prop) {
+				continue
+			}
+			s.setProp(prop, s.props.get(prop), s.importantProps.isset(prop), true)
+		}
 	}
 }
 
@@ -822,7 +937,7 @@ func (s *Style) Merge(style *Style) {
 // Returns a float64, or the string "auto"/"none" when one of the lengths is
 // one of those keywords.
 func (s *Style) LengthInPt(length Value, refSize *float64) Value {
-	fontSize := floatvalPHP(s.mustGet("font_size"))
+	fontSize := floatvalPHP(s.mustGetID(idFontSize))
 	ref := fontSize
 	if refSize != nil {
 		ref = *refSize
@@ -876,7 +991,7 @@ func (s *Style) SingleLengthInPt(l string, refSize float64, fontSize *float64) *
 func (s *Style) singleLengthInPt(l string, refSize float64, fontSize *float64) *float64 {
 	var fs float64
 	if fontSize == nil {
-		fs = floatvalPHP(s.mustGet("font_size"))
+		fs = floatvalPHP(s.mustGetID(idFontSize))
 		fontSize = &fs
 	}
 	dpi := s.cfg.DPI
@@ -916,7 +1031,7 @@ func (s *Style) singleLengthInPt(l string, refSize float64, fontSize *float64) *
 		rootStyle := s.rootStyle()
 		rootFontSize := *fontSize
 		if rootStyle != nil && rootStyle != s {
-			rootFontSize = floatvalPHP(rootStyle.mustGet("font_size"))
+			rootFontSize = floatvalPHP(rootStyle.mustGetID(idFontSize))
 		}
 		value = floatPtr(v * rootFontSize)
 
@@ -976,7 +1091,7 @@ func (s *Style) parseVar(variable string) Value {
 
 	// Try to retrieve the custom property value, or use the fallback value if
 	// the value could not be resolved.
-	value := s.computed(customProp)
+	value := s.computedByName(customProp)
 	if value == nil {
 		value = fallback
 	}
@@ -1003,9 +1118,9 @@ func (s *Style) ComputedBottomSpacing(cbw float64) Value {
 	// iffy, but should be okay, as the containing block should only
 	// potentially change after a page break
 	v := s.LengthInPt([]Value{
-		s.mustGet("margin_bottom"),
-		s.mustGet("padding_bottom"),
-		s.mustGet("border_bottom_width"),
+		s.mustGetID(idMarginBottom),
+		s.mustGetID(idPaddingBottom),
+		s.mustGetID(idBorderBottomWidth),
 	}, &cbw)
 	s.computedBottom = maybeVal{v, true}
 	return v
@@ -1013,12 +1128,12 @@ func (s *Style) ComputedBottomSpacing(cbw float64) Value {
 
 // GetFontFamilyRaw is Style::get_font_family_raw.
 func (s *Style) GetFontFamilyRaw() string {
-	return trimChars(s.props.get("font_family").(string), " \t\n\r\x0B\"'")
+	return trimChars(s.props.get(idFontFamily).(string), " \t\n\r\x0B\"'")
 }
 
 // GetFontFamilyComputed is Style::get_font_family_computed.
 func (s *Style) GetFontFamilyComputed() []string {
-	v := s.computed("font_family")
+	v := s.computed(idFontFamily)
 	if vals, ok := v.([]string); ok {
 		return vals
 	}
@@ -1050,10 +1165,10 @@ func (s *Style) HasBorderRadius() bool {
 	// Use a fixed ref size here. We don't know the border-box width here and
 	// font size might be 0.
 	ref := 12.0
-	tl := floatvalPHP(s.LengthInPt(s.mustGet("border_top_left_radius"), &ref))
-	tr := floatvalPHP(s.LengthInPt(s.mustGet("border_top_right_radius"), &ref))
-	br := floatvalPHP(s.LengthInPt(s.mustGet("border_bottom_right_radius"), &ref))
-	bl := floatvalPHP(s.LengthInPt(s.mustGet("border_bottom_left_radius"), &ref))
+	tl := floatvalPHP(s.LengthInPt(s.mustGetID(idBorderTopLeftRadius), &ref))
+	tr := floatvalPHP(s.LengthInPt(s.mustGetID(idBorderTopRightRadius), &ref))
+	br := floatvalPHP(s.LengthInPt(s.mustGetID(idBorderBottomRightRadius), &ref))
+	bl := floatvalPHP(s.LengthInPt(s.mustGetID(idBorderBottomLeftRadius), &ref))
 
 	v := tl+tr+br+bl > 0
 	s.hasBorderRadius = &v
@@ -1076,10 +1191,10 @@ func (s *Style) ResolveBorderRadius(borderBox [4]float64, renderBox *[4]float64)
 
 	// Resolve percentages relative to width, as long as we have no support
 	// for per-axis radii
-	tl := floatvalPHP(s.LengthInPt(s.mustGet("border_top_left_radius"), &w))
-	tr := floatvalPHP(s.LengthInPt(s.mustGet("border_top_right_radius"), &w))
-	br := floatvalPHP(s.LengthInPt(s.mustGet("border_bottom_right_radius"), &w))
-	bl := floatvalPHP(s.LengthInPt(s.mustGet("border_bottom_left_radius"), &w))
+	tl := floatvalPHP(s.LengthInPt(s.mustGetID(idBorderTopLeftRadius), &w))
+	tr := floatvalPHP(s.LengthInPt(s.mustGetID(idBorderTopRightRadius), &w))
+	br := floatvalPHP(s.LengthInPt(s.mustGetID(idBorderBottomRightRadius), &w))
+	bl := floatvalPHP(s.LengthInPt(s.mustGetID(idBorderBottomLeftRadius), &w))
 
 	if tl+tr+br+bl > 0 {
 		rx, ry, rw, rh := rb[0], rb[1], rb[2], rb[3]
@@ -1282,3 +1397,7 @@ func toValSlice(v Value) ([]Value, bool) {
 	}
 	return nil, false
 }
+
+// NonFinalUsed reports how many used values Reset would drop, for layout's
+// reset check mode.
+func (s *Style) NonFinalUsed() int { return len(s.nonFinalUsed.e) }
