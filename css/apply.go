@@ -182,6 +182,8 @@ func (s *Stylesheet) ApplyStyles(doc *html.Document, scfg *style.Config, paperWi
 
 		if !rootFlg {
 			rootFlg = true
+			root := st
+			scfg.RootStyle = func() *style.Style { return root }
 
 			// set the page width, height, and orientation based on the parsed page style
 			if size, ok := st.Computed("size").([2]float64); ok {
